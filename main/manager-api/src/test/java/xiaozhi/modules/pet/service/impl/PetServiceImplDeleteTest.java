@@ -69,7 +69,7 @@ class PetServiceImplDeleteTest {
 
     @BeforeEach
     void setUp() {
-        service = new PetServiceImpl(petDao, null, null, null, null, null, null, null, null,
+        service = new PetServiceImpl(petDao, null, null, null, null, null, null, null,
                 null, null, null, petCollectionCardService, null, null, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
     }
 

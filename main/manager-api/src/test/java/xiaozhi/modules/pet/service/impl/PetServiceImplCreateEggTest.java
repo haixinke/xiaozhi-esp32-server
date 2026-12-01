@@ -21,7 +21,6 @@ import xiaozhi.common.utils.SpringContextUtils;
 import xiaozhi.modules.agent.dao.AiAgentChatHistoryDao;
 import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.device.dao.DeviceDao;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.llm.service.LLMService;
 import xiaozhi.modules.pet.config.PetAvatarProperties;
 import xiaozhi.modules.pet.config.PetCollectionCardProperties;
@@ -68,7 +67,6 @@ class PetServiceImplCreateEggTest {
     @Mock private AiAgentChatHistoryDao chatHistoryDao;
     @Mock private MemoryDao memoryDao;
     @Mock private UserProfileDao userProfileDao;
-    @Mock private InviteService inviteService;
     @Mock private AgentService agentService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private PetCollectionCardService petCollectionCardService;
@@ -83,7 +81,7 @@ class PetServiceImplCreateEggTest {
         PetAvatarProperties avatarProperties = buildAvatarProperties();
         PetCollectionCardProperties collectionCardProperties = buildCollectionCardProperties();
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
-                memoryDao, userProfileDao, inviteService, agentService, null, eventPublisher,
+                memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, wechatPhoneGate, null,
                 companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());

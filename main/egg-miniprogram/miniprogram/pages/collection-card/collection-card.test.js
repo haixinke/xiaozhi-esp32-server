@@ -12,8 +12,6 @@ const originalLoad = Module._load;
 const originalPage = global.Page;
 
 let pageConfig;
-let inviteMineResult = null;
-let inviteMineError = null;
 
 Module._load = function (request, parent, isMain) {
   if (request === '../../utils/phone-gate') return { withPhoneGate: (definition) => definition };
@@ -28,12 +26,7 @@ Module._load = function (request, parent, isMain) {
       };
     }
     if (request === '../../utils/invite-api') {
-      return {
-        getMine: async () => {
-          if (inviteMineError) throw inviteMineError;
-          return inviteMineResult;
-        }
-      };
+      throw new Error('invite-api must not be required from collection-card.js after ticket 03');
     }
   }
   return originalLoad.call(this, request, parent, isMain);
@@ -80,7 +73,7 @@ assert.match(script, /function genderClass\(value\)/, '必须提供 genderClass 
 assert.match(
   template,
   /<button wx:if="{{shareReady}}" class="secondary" open-type="share">分享给好友<\/button>/,
-  'share button must remain unavailable until the invitation lookup has completed'
+  'share button must remain rendered once the page is ready'
 );
 
 (async () => {
@@ -117,56 +110,27 @@ await new Promise((resolve) => setTimeout(resolve, 700));
 assert.strictEqual(wxStubs.navigateBackCount, 1, '无卡时返回上一页');
 delete global.wx;
 
-  const loadingSharePage = makePage();
-  assert.strictEqual(
-    loadingSharePage.onShareAppMessage(),
-    false,
-    'friend sharing must be unavailable while the invitation lookup is pending'
-  );
-
-  inviteMineResult = { code: 'EGG-ABCD', remaining: 3, status: 1 };
-  inviteMineError = null;
-  const activeInvitePage = makePage();
-  await activeInvitePage.loadShareInviteCode();
+  const sharePage = makePage();
+  // ticket 03: 邀请码下线，分享统一为普通首页路径
+  sharePage.setData({ shareReady: true });
   assert.deepStrictEqual(
-    activeInvitePage.onShareAppMessage(),
+    sharePage.onShareAppMessage(),
     {
       title: '我孵化了蛋宝宝，编号 001',
-      path: '/pages/home/home?v=1&source=home_share&inviteCode=EGG-ABCD'
+      path: '/pages/home/home?v=1&source=home_share'
     },
-    'friend sharing should include an active personal invitation code'
+    'friend sharing must be a plain home share without an invitation code'
   );
   assert.deepStrictEqual(
-    activeInvitePage.onShareTimeline(),
+    sharePage.onShareTimeline(),
     { title: '我孵化了蛋宝宝，编号 001' },
-    'timeline sharing must not carry or prefill an invitation code'
+    'timeline sharing must not carry an invitation code'
   );
 
-  inviteMineResult = null;
-  inviteMineError = new Error('network unavailable');
-  const fallbackSharePage = makePage();
-  await fallbackSharePage.loadShareInviteCode();
-  assert.deepStrictEqual(
-    fallbackSharePage.onShareAppMessage(),
-    {
-      title: '我孵化了蛋宝宝，编号 001',
-      path: '/pages/home/home?v=1&source=home_share'
-    },
-    'friend sharing should fall back to a normal home share when no usable code is available'
-  );
-
-  inviteMineResult = { code: 'EGG-USED', remaining: 0, status: 1 };
-  inviteMineError = null;
-  const exhaustedInvitePage = makePage();
-  await exhaustedInvitePage.loadShareInviteCode();
-  assert.deepStrictEqual(
-    exhaustedInvitePage.onShareAppMessage(),
-    {
-      title: '我孵化了蛋宝宝，编号 001',
-      path: '/pages/home/home?v=1&source=home_share'
-    },
-    'friend sharing should not include an exhausted invitation code'
-  );
+  const gatedSharePage = makePage();
+  gatedSharePage.setData({ shareReady: false });
+  assert.strictEqual(gatedSharePage.onShareAppMessage(), false,
+    'friend sharing stays gated off until shareReady flips true');
 
   console.log('collection-card.test.js: ALL PASS');
 })().finally(() => {

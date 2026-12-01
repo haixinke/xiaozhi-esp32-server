@@ -1,7 +1,6 @@
 const auth = require('./utils/auth');
 const { post } = require('./utils/request');
 const { captureNfcClaimIntent } = require('./utils/nfc-claim-intent');
-const shareInvite = require('./utils/share-invite');
 
 const AUTH_FIELDS = ['token', 'userId', 'openid', 'isNewUser', 'hasPhone', 'agentId'];
 
@@ -18,11 +17,6 @@ function loginWithWechat() {
       fail: () => reject(new Error('微信登录失败，请重试'))
     });
   }).then((code) => post('/wechat/login', { code }, { anonymous: true }));
-}
-
-function saveShareInviteContext(options) {
-  const context = shareInvite.parseEntryOptions(options);
-  if (context) shareInvite.savePending(context);
 }
 
 App({
@@ -42,7 +36,6 @@ App({
 
   onLaunch(options) {
     captureNfcClaimIntent(options);
-    saveShareInviteContext(options);
     this.globalData.launchPath = options && options.path
       ? options.path
       : 'pages/home/home';
@@ -55,7 +48,6 @@ App({
 
   onShow(options) {
     captureNfcClaimIntent(options);
-    saveShareInviteContext(options);
     const session = auth.getSession();
     if (session && auth.isExpired()) {
       this.clearLoginState();

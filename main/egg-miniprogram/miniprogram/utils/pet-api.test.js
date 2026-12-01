@@ -25,12 +25,9 @@ function assertUrl(suffix) {
 }
 
 (async () => {
-  enqueue({ id: 'pet-1', hatchStatus: 'EGG' });
-  const adopted = await petApi.adoptPet('CODE-1');
-  assert.strictEqual(adopted.id, 'pet-1');
-  assertUrl('/pet/adopt');
-  assert.strictEqual(calls.at(-1).method, 'POST');
-  assert.deepStrictEqual(calls.at(-1).data, { inviteCode: 'CODE-1' });
+  // ticket 03: 邀请码入口下线，adoptPet(inviteCode) 已删除；唯一领养入口为 adoptFree()
+  assert.strictEqual(petApi.adoptPet, undefined,
+    'petApi.adoptPet must be removed with the invite entry');
 
   // ticket 02：首页「免费领取」不带请求体，服务端按 FREE 处理
   enqueue({ id: 'pet-free-1', hatchStatus: 'EGG', source: 'FREE' });

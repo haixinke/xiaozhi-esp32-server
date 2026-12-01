@@ -49,25 +49,26 @@ xiaozhi 模型里 `ai_device` 是聊天通道单位、`agentId` 1:1 挂在 devic
 ### 4.1 领养蛋 `POST /pet/adopt`
 
 - 鉴权：normal（`SecurityUser.getUserId()`）
-- 入参 `PetAdoptDTO`：
+- 入参 `PetAdoptDTO`（ticket 02/03：邀请码下线，请求体允许为空）：
 
 ```java
 @Data
 @Schema(description = "领养蛋请求")
 public class PetAdoptDTO {
 
-    @NotBlank(message = "邀请码不能为空")
-    @Schema(description = "邀请码(必填,核销裂变邀请码;无效码将拒绝领养)", requiredMode = Schema.RequiredMode.REQUIRED)
+    // 邀请码入口已下线：字段保留仅为兼容老客户端反序列化，服务端不读取、不核销
+    @Schema(description = "邀请码(已下线,服务端忽略此字段)", requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+            deprecated = true)
     private String inviteCode;
 }
 ```
 
 - 行为：
-  1. prototype 后端随机（锦鲤/玉兔），与 inviteCode 解耦——invite 码不编码原型。
-  2. 先建 `ai_pet`：`userId`、`nickname` 空、`prototype`(随机)、`hatchStatus=EGG`、`hatchStartTime=now`、`expectedHatchTime=now+7d`、`acceleratedMinutes=0`、`deviceId=null`、不生成 mbti/personality/avatar。
-  3. 再核销 `inviteCode`（`InviteService.consume(code, userId)`，幂等）。核销失败（无效/过期/无剩余）抛异常 → 外层 `@Transactional(rollbackFor=Exception.class)` 回滚第 2 步的 insert，不产生孤儿蛋。
+  1. prototype 后端随机（锦鲤/玉兔）。
+  2. 先建 `ai_pet`：`userId`、`nickname` 空、`prototype`(随机)、`hatchStatus=EGG`、`hatchStartTime=now`、`expectedHatchTime=now+7d`、`acceleratedMinutes=0`、`deviceId=null`、不生成 mbti/personality/avatar；`source=FREE`。
+  3. 不再核销邀请码、不再触发演示快孵；旧 `inviteCode` 字段被忽略。
   4. 返回 `PetVO`（stage 对应前端 `waiting`）。
-- 错误：邀请码相关沿用 invite 的 `RenException`；`PET_ALREADY_EXISTS` 用于重复领养拦截（同原型重复 / 邀请码渠道超限额，见根 `GLOSSARY.md`「领养名额规则」）。
+- 错误：`PET_ALREADY_EXISTS` 用于重复领养拦截（已有任意未删除宠物即拦截，见根 `GLOSSARY.md`「领养名额规则」）。
 
 > 倒计时起点（Model X）：adopt 时即设基线 `hatchStartTime = now`、`expectedHatchTime = now + 7d`（见 §10.4）。hatch-action 不再写起点，只累加 `acceleratedMinutes` 并重算 `expectedHatchTime = hatchStartTime + 7d − acceleratedMinutes`。无动作蛋到 `adopt + 7d` 即可破壳，有动作蛋更早破壳。
 
@@ -196,7 +197,7 @@ public PetVO hatch(Long userId, String petId) {
 2. **OTA 对虚拟设备的行为验证**：现有 `/ota/` 按 mac 查 `ai_device` 返回 `websocket`。破壳时建的虚拟设备（`agentId` 已绑、`userId` 已写、`macAddress=ai_device.id`）按设计应能直接返回 `websocket.url/token`，无需走 `/device/bind` 验证码流程。**待真机联调验证**：manager-api OTA 会返回 `websocket` + `token`，xiaozhi-server 侧对该虚拟设备的 WS 解析尚未真机验证，落地后需联调。
 3. **agent 默认配置**：`AgentCreateDTO` 需补齐该蛋的默认音色（TTS timbre）、LLM model、记忆开关等；落地时确认 `AgentService.createAgent` 的必填项。
 4. **AI 生图（avatarUrl）**：**本期未做**。破壳档案头像当前由配置池按 `prototype`（锦鲤/玉兔）随机选取（`application-dev.yml` 的 `pet.avatar.koi` / `pet.avatar.rabbit`，分号串；池空走内置默认），不调用 AI 生图。AI 生图后续再做。doodle 亦不做 AI 生图。
-5. **激活码与邀请码关系**：已确认 adopt 的 `inviteCode` 即 invite 模块的裂变邀请码（`InviteService.consume`），**不携带原型信息**——prototype 由后端随机。PRD 5.1 邀请码（用户 1 个 + 配额 N 次、企业后台建）与此同一套核销。个人码模型：每用户 1 码、`quota/usedCount/remaining` 配额扣减（`GET /invite/mine` 返回单码 + 剩余次数），与旧 PRD §4.4「5 个码各 1 次」不同，已据产品确认改为单码配额模型。
+5. **邀请码下线（ticket 03）**：邀请码签发与核销入口已全部下线（包括 `POST /invite/consume`、`POST/PUT/DELETE /invite` 企业管理端点、注册时 `createPersonalCode`）。`POST /pet/adopt` 改为接受空请求体（或忽略 `inviteCode` 字段）的免费领取，写入 `source=FREE`。历史 `ai_invite_code` / `ai_invite_usage` 数据保留，超管仍可通过 `GET /invite/page`、`GET /invite/{id}/usage`、`GET /invite/stats` 只读查询。存量 `source=INVITE_CODE` 的宠物按 FREE 处理（沿用渠道互斥规则，可被 NFC 领取替换）。
 
 ## 8. 迁移与兼容
 

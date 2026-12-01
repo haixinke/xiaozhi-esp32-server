@@ -31,7 +31,6 @@ import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.device.dao.DeviceDao;
 import xiaozhi.modules.device.entity.DeviceEntity;
 import xiaozhi.modules.dailynote.service.CompanionDaysService;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.llm.service.LLMService;
 import xiaozhi.modules.pet.constant.MoodActingGuide;
 import xiaozhi.modules.pet.constant.MoodLinePool;
@@ -89,7 +88,6 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     private final AiAgentChatHistoryDao chatHistoryDao;
     private final MemoryDao memoryDao;
     private final UserProfileDao userProfileDao;
-    private final InviteService inviteService;
     private final AgentService agentService;
     private final AgentContextProviderService agentContextProviderService;
     private final ApplicationEventPublisher eventPublisher;

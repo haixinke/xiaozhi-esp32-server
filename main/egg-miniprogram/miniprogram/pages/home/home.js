@@ -1,8 +1,6 @@
 const petStore = require('../../utils/pet-store');
 const auth = require('../../utils/auth');
 const wechatApi = require('../../utils/wechat-api');
-const inviteApi = require('../../utils/invite-api');
-const shareInvite = require('../../utils/share-invite');
 const petApi = require('../../utils/pet-api');
 const incubationEnv = require('../../utils/incubation-environment');
 const envState = require('../../utils/environment-state');
@@ -18,6 +16,8 @@ const { INTERACTION_ICONS, SCENE_OPTIONS } = require('../../config/pre-hatch-ass
 
 const TOUCH_LINES = ['你碰到它啦。', '它轻轻晃了一下。', '它好像听见你了。', '蛋壳里传来小小的声音。'];
 const SHARE_TITLE = '一起来养蛋宝宝吧';
+// ticket 03: 邀请码下线后分享统一为普通首页路径（无 inviteCode 参数）
+const SHARE_HOME_PATH = '/pages/home/home?v=1&source=home_share';
 // 早教班解锁门槛：领养满 24 小时（过第一天）后开放
 const LEARN_UNLOCK_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 // 破壳后故事场景轮询频率：与后端故事状态定时任务（每 10 分钟）保持一致
@@ -88,12 +88,6 @@ const SCENE_TESTER_OPTIONS = [{ key: 'auto', label: '实时环境' }].concat(
   }))
 );
 
-function buildShareQuery(inviteCode) {
-  return inviteCode
-    ? `v=1&source=home_share&inviteCode=${encodeURIComponent(inviteCode)}`
-    : 'v=1&source=home_share';
-}
-
 Page({
   data: {
     pet: null,
@@ -130,7 +124,6 @@ Page({
     hatching: false,
     showPhoneAuthorization: false,
     authorizingPhone: false,
-    hasPendingInvite: false,
     petRestoreError: '',
     // 破壳前场景渲染数据
     environment: null,
@@ -193,7 +186,6 @@ Page({
     if (cached && !auth.isExpired()) {
       // 本地有有效登录态，直接放行渲染
       this.setData({ authChecked: true });
-      this.loadShareInviteCode();
       return;
     }
     // 本地无有效登录态，等待 app 层异步登录完成后再判断
@@ -210,7 +202,6 @@ Page({
         }
         if (session) {
           this.setData({ authChecked: true });
-          this.loadShareInviteCode();
           this.onShow();
         } else if (!this._navigating) {
           this._navigating = true;
@@ -333,36 +324,10 @@ Page({
     clearInterval(this.cuddleTicker);
   },
 
-  async loadShareInviteCode() {
-    this._shareInviteCode = null;
-    try {
-      const inviteCode = await inviteApi.getMine();
-      if (this.isUsableShareInvite(inviteCode)) this._shareInviteCode = inviteCode.code;
-      const pending = shareInvite.getPending();
-      if (pending && inviteCode && pending.code === inviteCode.code) {
-        shareInvite.clearPending();
-        this.setData({ hasPendingInvite: false });
-      }
-    } catch (error) {
-      this._shareInviteCode = null;
-    }
-  },
-
-  isUsableShareInvite(inviteCode) {
-    return !!(inviteCode && inviteCode.code && inviteCode.remaining > 0 && inviteCode.status === 1);
-  },
-
-  syncPendingInvite(pet) {
-    const pending = shareInvite.getPending();
-    if (pet && pending) shareInvite.clearPending();
-    this.setData({ hasPendingInvite: !pet && !!pending });
-  },
-
   onShareAppMessage() {
-    const inviteCode = this._shareInviteCode;
     return {
       title: SHARE_TITLE,
-      path: `/pages/home/home?${buildShareQuery(inviteCode)}`
+      path: SHARE_HOME_PATH
     };
   },
 
@@ -391,7 +356,7 @@ Page({
     } catch (error) {
       // 拉取失败(未登录/网络异常)保持空态,不打扰用户
       if (!this.data.pet) {
-        this.setData({ hasPendingInvite: false, petRestoreError: '宠物状态加载失败，请重试' });
+        this.setData({ petRestoreError: '宠物状态加载失败，请重试' });
       }
     } finally {
       if (!this._petRestoreFinished) this.finishPetRestore();
@@ -545,8 +510,7 @@ Page({
       currentPetIndex: 0,
       stage: 'empty',
       petRestoreLoading: true,
-      petRestoreError: '',
-      hasPendingInvite: false
+      petRestoreError: ''
     });
     return this.loadPetFromServer();
   },
@@ -556,13 +520,11 @@ Page({
     const iconRequestId = (this._chatIconRequestId || 0) + 1;
     this._chatIconRequestId = iconRequestId;
     if (!pet) {
-      this.syncPendingInvite(null);
       this.finishPetRestore({ pet: null, stage: 'empty', showNameSheet: false, storyChatIcon: '' });
       this.refreshEnvironment();
       this.refreshStoryState('empty');
       return;
     }
-    this.syncPendingInvite(pet);
     const stage = petStore.getStage(pet);
     const iconUrl = petIcons.getPetIconUrl(pet.prototype);
     // 同原型刷新保留已加载图片；切换原型先清空，避免短暂显示上一只宠物。

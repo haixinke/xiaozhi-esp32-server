@@ -669,7 +669,7 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
                               PetAdoptionModule adoptionModule, LLMService llmService) {
             // toVO 会调用 companionDays，NPE 防护：mock 返回 0
             CompanionDaysService companionDaysService = mock(CompanionDaysService.class);
-            return new PetServiceImpl(petDao, null, llmService, null, null, null, null, null,
+            return new PetServiceImpl(petDao, null, llmService, null, null, null, null,
                     null, null, null, null, petCollectionCardService, null, wechatPhoneGate, null,
                     companionDaysService, adoptionModule);
         }

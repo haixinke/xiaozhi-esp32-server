@@ -30,7 +30,6 @@ import xiaozhi.common.exception.RenException;
 import xiaozhi.common.service.impl.BaseServiceImpl;
 import xiaozhi.common.utils.SpringContextUtils;
 import xiaozhi.modules.agent.service.AgentService;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.security.service.SysUserTokenService;
 import xiaozhi.modules.sys.dao.SysUserDao;
 import xiaozhi.modules.sys.service.SysDictDataService;
@@ -57,8 +56,6 @@ class WechatServiceImplTest {
     private SysUserTokenService sysUserTokenService;
     @Mock
     private AgentService agentService;
-    @Mock
-    private InviteService inviteService;
     @Mock
     private xiaozhi.common.redis.RedisUtils redisUtils;
     @Mock
@@ -87,7 +84,7 @@ class WechatServiceImplTest {
         phoneBody = PHONE_OK;
 
         service = new WechatServiceImpl(sysUserDao, sysUserTokenService, agentService,
-                inviteService, redisUtils, null, wechatAccessTokenProvider, sysDictDataService) {
+                redisUtils, null, wechatAccessTokenProvider, sysDictDataService) {
             @Override
             String httpPost(String url, String jsonBody) {
                 postedUrls.add(url);

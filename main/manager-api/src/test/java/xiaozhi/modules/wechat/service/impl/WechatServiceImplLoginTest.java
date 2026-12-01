@@ -32,7 +32,6 @@ import xiaozhi.common.service.impl.BaseServiceImpl;
 import xiaozhi.common.utils.Result;
 import xiaozhi.common.utils.SpringContextUtils;
 import xiaozhi.modules.agent.service.AgentService;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.security.service.SysUserTokenService;
 import xiaozhi.modules.sys.dao.SysUserDao;
 import xiaozhi.modules.sys.entity.SysUserEntity;
@@ -58,8 +57,6 @@ class WechatServiceImplLoginTest {
     @Mock
     private AgentService agentService;
     @Mock
-    private InviteService inviteService;
-    @Mock
     private xiaozhi.common.redis.RedisUtils redisUtils;
     @Mock
     private xiaozhi.modules.wechat.service.WechatAccessTokenProvider wechatAccessTokenProvider;
@@ -80,8 +77,9 @@ class WechatServiceImplLoginTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        // ticket 03: 邀请码下线后 WechatServiceImpl 不再依赖 InviteService
         service = new WechatServiceImpl(sysUserDao, sysUserTokenService, agentService,
-                inviteService, redisUtils, null, wechatAccessTokenProvider, sysDictDataService) {
+                redisUtils, null, wechatAccessTokenProvider, sysDictDataService) {
             @Override
             JSONObject jscode2session(String code) {
                 return JSONUtil.parseObj(JSCODE_OK);

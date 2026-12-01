@@ -47,7 +47,7 @@ class PetServiceImplStoryContextTest {
 
     @BeforeEach
     void setUp() {
-        petService = new PetServiceImpl(petDao, null, null, null, null, null, null, null, null,
+        petService = new PetServiceImpl(petDao, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, petStoryQueryService, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
     }
 

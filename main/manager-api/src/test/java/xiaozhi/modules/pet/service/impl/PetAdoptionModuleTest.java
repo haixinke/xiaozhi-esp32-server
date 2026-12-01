@@ -122,6 +122,65 @@ class PetAdoptionModuleTest {
         verify(dao, never()).insert(any(PetEntity.class));
     }
 
+    @Test
+    void nfcReplacesFreePetBeforeCreatingEgg() {
+        // 免费领取宠物与邀请码宠物同等待遇：NFC 领取成功即替换
+        PetEntity free = pet("free-pet", "FREE");
+        when(dao.selectList(any())).thenReturn(List.of(free));
+        var result = module.claimNfcEgg(7L, "锦鲤");
+        assertThat(result.replacedInvitePet()).isTrue();
+        assertThat(result.pet().getSource()).isEqualTo("NFC");
+        assertThat(free.getDeletedAt()).isPositive();
+        var order = inOrder(dao);
+        order.verify(dao).lockAdoptionUser(7L);
+        order.verify(dao).selectList(any());
+        order.verify(dao).updateById(free);
+        order.verify(dao).insert(result.pet());
+    }
+
+    @Test
+    void nfcReplacesFreeAndInvitePetsTogether() {
+        // 迁移窗口期：账号可能同时持有 FREE 与 INVITE_CODE 宠物，NFC 领取一并替换
+        PetEntity free = pet("free-pet", "FREE");
+        PetEntity invite = pet("invite-pet", "INVITE_CODE");
+        when(dao.selectList(any())).thenReturn(List.of(free, invite));
+        var result = module.claimNfcEgg(7L, "锦鲤");
+        assertThat(result.replacedInvitePet()).isTrue();
+        assertThat(free.getDeletedAt()).isPositive();
+        assertThat(invite.getDeletedAt()).isPositive();
+        verify(dao).updateById(free);
+        verify(dao).updateById(invite);
+        verify(dao).insert(result.pet());
+    }
+
+    @Test
+    void freePetOfOtherPrototypeIsAlsoReplaced() {
+        // 替换与原型无关：跨原型 FREE 宠物同样被替换（规格：同原型和不同原型都适用）
+        PetEntity free = pet("free-pet", "FREE");
+        free.setPrototype("玉兔");
+        when(dao.selectList(any())).thenReturn(List.of(free));
+        var result = module.claimNfcEgg(7L, "锦鲤");
+        assertThat(result.replacedInvitePet()).isTrue();
+        assertThat(result.pet().getPrototype()).isEqualTo("锦鲤");
+        assertThat(free.getDeletedAt()).isPositive();
+    }
+
+    @Test
+    void samePrototypeDeviceBirthPetBlocksNfcClaim() {
+        // DEVICE_BIRTH 不可替换：同原型占用名额，confirm 在用户锁内复查时仍拒绝
+        when(dao.selectList(any())).thenReturn(List.of(pet("birth-pet", "DEVICE_BIRTH")));
+        assertThatThrownBy(() -> module.claimNfcEgg(7L, "锦鲤")).isInstanceOf(RenException.class);
+        verify(dao, never()).updateById(any(PetEntity.class));
+        verify(dao, never()).insert(any(PetEntity.class));
+    }
+
+    @Test
+    void freePetAloneYieldsReplacementFlag() {
+        // 仅有 FREE 宠物：替换标记为 true，供前端成功页轻提示
+        when(dao.selectList(any())).thenReturn(List.of(pet("free-only", "FREE")));
+        assertThat(module.claimNfcEgg(7L, "锦鲤").replacedInvitePet()).isTrue();
+    }
+
     private PetEntity pet(String id, String source) {
         PetEntity result = new PetEntity();
         result.setId(id);

@@ -218,6 +218,150 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
     }
 
     @Test
+    @DisplayName("有 FREE 宠物时 confirm 成功：FREE 宠物逻辑删除 + NFC 宠物创建，同事务成立")
+    void confirmWithFreePetReplacesItAtomically() {
+        // 免费领取宠物（FREE）与历史 INVITE_CODE 同等被替换（spec: 同原型和不同原型都适用）
+        assertThat(AopUtils.isAopProxy(claimService)).isTrue();
+        insertPet("pet-free-yt", "玉兔", "FREE");
+
+        PdcNfcClaimResultVO result = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+
+        assertThat(result.claimStatus()).isEqualTo("CLAIMED");
+        assertThat(result.replacedInvitePet()).isTrue();
+
+        // FREE 宠物逻辑删除：行保留、deleted_at>0
+        PetEntity freePet = petDao.selectById("pet-free-yt");
+        assertThat(freePet.getDeletedAt()).isGreaterThan(0L);
+        // 免费领取渠道继续保留展示数据原状：领取路径不刷新今日心情
+        assertThat(freePet.getTodayMood()).isNull();
+        verifyNoInteractions(llmService);
+
+        // NFC 宠物已建：source=NFC、未删除
+        List<PetEntity> alivePets = petDao.selectList(new QueryWrapper<PetEntity>()
+                .eq("user_id", USER_ID).eq("deleted_at", 0));
+        assertThat(alivePets).hasSize(1);
+        assertThat(alivePets.get(0).getSource()).isEqualTo("NFC");
+        assertThat(alivePets.get(0).getPrototype()).isEqualTo("玉兔");
+
+        // 领取记录已写、资产已消耗
+        assertThat(claimRecordDao.selectCount(new QueryWrapper<PdcNfcClaimRecordEntity>()
+                .eq("asset_id", ASSET_ID).eq("user_id", USER_ID))).isEqualTo(1);
+        PdcNfcAssetEntity asset = assetDao.selectById(ASSET_ID);
+        assertThat(asset.getStatus()).isEqualTo(PdcNfcAssetStatus.CLAIMED.name());
+    }
+
+    @Test
+    @DisplayName("异原型 FREE 宠物同样被替换：替换与原型是否一致无关")
+    void confirmWithFreePetOfOtherPrototypeReplacesIt() {
+        // 账号已有 FREE 锦鲤，碰撞玉兔 NFC 卡：FREE 锦鲤仍被替换，新建 NFC 玉兔
+        assertThat(AopUtils.isAopProxy(claimService)).isTrue();
+        insertPet("pet-free-kl", "锦鲤", "FREE");
+
+        PdcNfcClaimResultVO result = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+
+        assertThat(result.claimStatus()).isEqualTo("CLAIMED");
+        assertThat(result.replacedInvitePet()).isTrue();
+        assertThat(petDao.selectById("pet-free-kl").getDeletedAt()).isGreaterThan(0L);
+        List<PetEntity> alivePets = petDao.selectList(new QueryWrapper<PetEntity>()
+                .eq("user_id", USER_ID).eq("deleted_at", 0));
+        assertThat(alivePets).hasSize(1);
+        assertThat(alivePets.get(0).getSource()).isEqualTo("NFC");
+        assertThat(alivePets.get(0).getPrototype()).isEqualTo("玉兔");
+    }
+
+    @Test
+    @DisplayName("同账号混合持有 FREE 与 INVITE_CODE：同事务一并替换")
+    void confirmWithMixedFreeAndInvitePetsReplacesBoth() {
+        // 迁移窗口期可能同时存在两种来源：NFC 领取需一并清理
+        assertThat(AopUtils.isAopProxy(claimService)).isTrue();
+        insertPet("pet-free-mix", "玉兔", "FREE");
+        insertPet("pet-invite-mix", "锦鲤", "INVITE_CODE");
+
+        PdcNfcClaimResultVO result = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+
+        assertThat(result.claimStatus()).isEqualTo("CLAIMED");
+        assertThat(result.replacedInvitePet()).isTrue();
+        assertThat(petDao.selectById("pet-free-mix").getDeletedAt()).isGreaterThan(0L);
+        assertThat(petDao.selectById("pet-invite-mix").getDeletedAt()).isGreaterThan(0L);
+        List<PetEntity> alivePets = petDao.selectList(new QueryWrapper<PetEntity>()
+                .eq("user_id", USER_ID).eq("deleted_at", 0));
+        assertThat(alivePets).hasSize(1);
+        assertThat(alivePets.get(0).getSource()).isEqualTo("NFC");
+    }
+
+    @Test
+    @DisplayName("FREE 替换场景下同卡重放：返回原领取结果，不重复替换或消耗资产")
+    void replayAfterFreeReplacementReturnsOriginalResult() {
+        assertThat(AopUtils.isAopProxy(claimService)).isTrue();
+        insertPet("pet-free-replay", "玉兔", "FREE");
+
+        PdcNfcClaimResultVO first = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+        String firstPetId = ((xiaozhi.modules.pet.vo.PetVO) first.pet()).getId();
+        assertThat(first.replacedInvitePet()).isTrue();
+
+        // 同卡同 requestId 重放：返回原领取结果，替换提示仅在首次响应中给出
+        PdcNfcClaimResultVO replay = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+        assertThat(((xiaozhi.modules.pet.vo.PetVO) replay.pet()).getId()).isEqualTo(firstPetId);
+        assertThat(replay.replacedInvitePet()).isFalse();
+
+        // 重放不再建宠、不再删宠、不再消耗资产
+        assertThat(petDao.selectCount(new QueryWrapper<PetEntity>().eq("user_id", USER_ID)))
+                .isEqualTo(2); // 1 只已删 FREE + 1 只 NFC
+        assertThat(claimRecordDao.selectCount(new QueryWrapper<PdcNfcClaimRecordEntity>()
+                .eq("asset_id", ASSET_ID))).isEqualTo(1);
+        assertThat(assetDao.selectById(ASSET_ID).getStatus())
+                .isEqualTo(PdcNfcAssetStatus.CLAIMED.name());
+    }
+
+    @Test
+    @DisplayName("FREE 替换场景领取记录写入失败：FREE 宠物恢复原状，资产不消耗")
+    void claimRecordFailureRestoresFreePet() {
+        // 与邀请码替换回滚用例同模式：验证 FREE 替换同样受同事务保护
+        insertPet("pet-free-rollback", "玉兔", "FREE");
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("CREATE TRIGGER reject_test_claim BEFORE INSERT ON pdc_nfc_claim_record "
+                + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test claim failure'");
+        try {
+            assertThatThrownBy(() -> claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID))
+                    .isInstanceOf(RuntimeException.class);
+            // FREE 宠物继续可用、无新建宠物、无领取记录、资产未消耗
+            assertThat(petDao.selectById("pet-free-rollback").getDeletedAt()).isZero();
+            assertThat(petDao.selectCount(new QueryWrapper<PetEntity>().eq("user_id", USER_ID)))
+                    .isEqualTo(1);
+            assertThat(claimRecordDao.selectCount(new QueryWrapper<PdcNfcClaimRecordEntity>()
+                    .eq("asset_id", ASSET_ID))).isZero();
+            assertThat(assetDao.selectById(ASSET_ID).getStatus()).isEqualTo("ACTIVE");
+            verifyNoInteractions(llmService);
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_test_claim");
+        }
+    }
+
+    @Test
+    @DisplayName("confirm 失败回滚：已有同原型 DEVICE_BIRTH 宠物时 confirm 抛 10206，FREE 宠物不被波及")
+    void confirmWithSamePrototypeDeviceBirthPetKeepsFreePet() {
+        // DEVICE_BIRTH 为不可替换来源，同原型占用名额；本次领取整体失败，FREE 宠物不受影响
+        assertThat(AopUtils.isAopProxy(claimService)).isTrue();
+        insertPet("pet-birth-yt", "玉兔", "DEVICE_BIRTH");
+        insertPet("pet-free-kl", "锦鲤", "FREE");
+
+        assertThatThrownBy(() -> claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID))
+                .isInstanceOfSatisfying(RenException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PET_ALREADY_EXISTS));
+
+        // 两只宠物均原封不动
+        assertThat(petDao.selectById("pet-birth-yt").getDeletedAt()).isEqualTo(0L);
+        assertThat(petDao.selectById("pet-free-kl").getDeletedAt()).isEqualTo(0L);
+        assertThat(petDao.selectCount(new QueryWrapper<PetEntity>().eq("user_id", USER_ID)))
+                .isEqualTo(2);
+        // 资产仍 ACTIVE 可由其他账号领取，无领取记录
+        assertThat(assetDao.selectById(ASSET_ID).getStatus())
+                .isEqualTo(PdcNfcAssetStatus.ACTIVE.name());
+        assertThat(claimRecordDao.selectCount(new QueryWrapper<PdcNfcClaimRecordEntity>()
+                .eq("asset_id", ASSET_ID))).isZero();
+    }
+
+    @Test
     @DisplayName("心情缺失的已有宠物：本人卡与幂等回放均返回存量数据，不调用 LLM")
     void replayAndClaimedBySelfNeverRefreshMissingMood() {
         PdcNfcClaimResultVO first = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);

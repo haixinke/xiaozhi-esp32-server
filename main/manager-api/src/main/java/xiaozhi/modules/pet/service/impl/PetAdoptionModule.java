@@ -24,20 +24,22 @@ public class PetAdoptionModule {
     /** NFC 领养结果；替换标记属于本次领养事实，不需要调用者重新扫描宠物列表。 */
     public record NfcEgg(PetEntity pet, boolean replacedInvitePet) { }
 
-    /** 加入领取事务，先判定同原型 NFC 名额，再替换邀请码宠物并创建新蛋。 */
+    /** 加入领取事务，先判定同原型 NFC 名额，再替换可替换来源宠物并创建新蛋。 */
     @Transactional(rollbackFor = Exception.class)
     public NfcEgg claimNfcEgg(Long userId, String prototype) {
         validate(userId, prototype);
         lockUser(userId);
         List<PetEntity> owned = activeForUpdate(userId);
-        if (owned.stream().anyMatch(pet -> !"INVITE_CODE".equals(pet.getSource()) && prototype.equals(pet.getPrototype()))) {
+        // 同原型名额由 NFC/DEVICE_BIRTH 等不可替换来源占用；FREE 与历史 INVITE_CODE
+        // 同属可替换来源（数据迁移前 INVITE_CODE 仍可能出现，迁移完成后统一为 FREE）。
+        if (owned.stream().anyMatch(pet -> !isReplaceable(pet) && prototype.equals(pet.getPrototype()))) {
             throw new RenException(ErrorCode.PET_ALREADY_EXISTS);
         }
-        List<PetEntity> invites = owned.stream().filter(pet -> "INVITE_CODE".equals(pet.getSource())).toList();
+        List<PetEntity> invites = owned.stream().filter(this::isReplaceable).toList();
         for (PetEntity invite : invites) {
             logicallyDelete(userId, invite);
         }
-        // 删除与建蛋保持同事务；同原型邀请码必须先被替换，才能释放唯一键名额。
+        // 删除与建蛋保持同事务；同原型可替换宠物必须先被替换，才能释放唯一键名额。
         return new NfcEgg(insertEgg(userId, prototype, "NFC"), !invites.isEmpty());
     }
 
@@ -66,6 +68,15 @@ public class PetAdoptionModule {
     /** 查同原型 NFC 名额只读取事实；查询失败向外传播，不能降级成可领取。 */
     public PetEntity findOwnedNfcPet(Long userId, String prototype) {
         return petDao.selectOne(active(userId).eq("source", "NFC").eq("prototype", prototype));
+    }
+
+    /**
+     * 可被 NFC 领取替换的来源：FREE（免费领取）与 INVITE_CODE（历史邀请码，迁移完成后由 FREE 统一承接）。
+     * NFC 与 DEVICE_BIRTH 等其余来源视为占位名额，同原型时拦截新的 NFC 领取。
+     */
+    private boolean isReplaceable(PetEntity pet) {
+        String source = pet.getSource();
+        return "FREE".equals(source) || "INVITE_CODE".equals(source);
     }
 
     /** NFC 重放读取已有心情；保持普通详情查询的归属与已删除语义。 */

@@ -65,6 +65,17 @@ public class PetAdoptionModule {
         return insertEgg(userId, prototype, "INVITE_CODE");
     }
 
+    /** 免费领取限一只；与 NFC 共享同一用户级串行化和「任意未删除宠物占名额」语义。 */
+    @Transactional(rollbackFor = Exception.class)
+    public PetEntity createFreeEgg(Long userId, String prototype) {
+        validate(userId, prototype);
+        lockUser(userId);
+        if (!activeForUpdate(userId).isEmpty()) {
+            throw new RenException(ErrorCode.PET_ALREADY_EXISTS);
+        }
+        return insertEgg(userId, prototype, "FREE");
+    }
+
     /** 查同原型 NFC 名额只读取事实；查询失败向外传播，不能降级成可领取。 */
     public PetEntity findOwnedNfcPet(Long userId, String prototype) {
         return petDao.selectOne(active(userId).eq("source", "NFC").eq("prototype", prototype));

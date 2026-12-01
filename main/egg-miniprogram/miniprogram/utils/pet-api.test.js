@@ -32,6 +32,14 @@ function assertUrl(suffix) {
   assert.strictEqual(calls.at(-1).method, 'POST');
   assert.deepStrictEqual(calls.at(-1).data, { inviteCode: 'CODE-1' });
 
+  // ticket 02：首页「免费领取」不带请求体，服务端按 FREE 处理
+  enqueue({ id: 'pet-free-1', hatchStatus: 'EGG', source: 'FREE' });
+  const freeAdopted = await petApi.adoptFree();
+  assert.strictEqual(freeAdopted.id, 'pet-free-1');
+  assertUrl('/pet/adopt');
+  assert.strictEqual(calls.at(-1).method, 'POST');
+  assert.deepStrictEqual(calls.at(-1).data, {}, 'free adopt submits an empty body');
+
   enqueue({ addedMinutes: 60, alreadyDone: false, readyToHatch: false, pet: { id: 'pet-1' } });
   const action = await petApi.submitHatchAction('pet-1', 'LESSON', { value: '学会勇敢' });
   assertUrl('/pet/pet-1/hatch-action');

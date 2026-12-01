@@ -456,6 +456,94 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
         }
     }
 
+    @Test
+    @DisplayName("并发免费领取：两个并发 createFreeEgg 最终只有一个成功，占名额规则成立")
+    void concurrentFreeAdoptionsAreSerializedByUserLock() throws Exception {
+        // ticket 02：账号最多创建一只免费宠物（误触两次领取按钮 / 网络重试）
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        TransactionTemplate txA = new TransactionTemplate(transactionManager);
+        TransactionTemplate txB = new TransactionTemplate(transactionManager);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var a = executor.submit(() -> {
+                await(start);
+                return txA.execute(status -> adoptionModule.createFreeEgg(USER_ID, "锦鲤"));
+            });
+            var b = executor.submit(() -> {
+                await(start);
+                return txB.execute(status -> adoptionModule.createFreeEgg(USER_ID, "玉兔"));
+            });
+            start.countDown();
+            // 至少一个会因 PET_ALREADY_EXISTS 失败
+            String aOutcome = outcomeOf(a);
+            String bOutcome = outcomeOf(b);
+            assertThat(java.util.Set.of(aOutcome, bOutcome))
+                    .containsExactlyInAnyOrder("OK", "ALREADY_EXISTS");
+            // 数据库最终只剩一只未删除宠物
+            List<PetEntity> alive = petDao.selectList(new QueryWrapper<PetEntity>()
+                    .eq("user_id", USER_ID).eq("deleted_at", 0));
+            assertThat(alive).hasSize(1);
+            assertThat(alive.get(0).getSource()).isEqualTo("FREE");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("跨渠道并发：FREE 与 NFC 同时起步，NFC 拿到锁后替换 FREE，最终只保留 NFC")
+    void concurrentFreeAndNfcAreSerializedByUserLock() throws Exception {
+        // ticket 02：免费领取与 NFC 确认共用同一用户锁；
+        // NFC 先取得锁时直接成功；FREE 先取得锁时 NFC 走替换路径，二者最终一致。
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        TransactionTemplate freeTx = new TransactionTemplate(transactionManager);
+        TransactionTemplate nfcTx = new TransactionTemplate(transactionManager);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var free = executor.submit(() -> {
+                await(start);
+                return freeTx.execute(status -> adoptionModule.createFreeEgg(USER_ID, "锦鲤"));
+            });
+            var nfc = executor.submit(() -> {
+                await(start);
+                return nfcTx.execute(status -> adoptionModule.claimNfcEgg(USER_ID, "玉兔"));
+            });
+            start.countDown();
+            // FREE 可能成功也可能因 NFC 先占位而失败；NFC 必定成功（FREE 属可替换来源）
+            String freeOutcome = outcomeOf(free);
+            var nfcOutcome = nfc.get(20, TimeUnit.SECONDS);
+            assertThat(nfcOutcome.pet().getSource()).isEqualTo("NFC");
+            assertThat(nfcOutcome.pet().getPrototype()).isEqualTo("玉兔");
+
+            // 最终态：只剩一只未删除宠物，且是 NFC
+            List<PetEntity> alive = petDao.selectList(new QueryWrapper<PetEntity>()
+                    .eq("user_id", USER_ID).eq("deleted_at", 0));
+            assertThat(alive).hasSize(1);
+            assertThat(alive.get(0).getSource()).isEqualTo("NFC");
+            // 若 FREE 先成功，replacedInvitePet=true 提示已替换 FREE
+            if ("OK".equals(freeOutcome)) {
+                assertThat(nfcOutcome.replacedInvitePet()).isTrue();
+            } else {
+                assertThat(nfcOutcome.replacedInvitePet()).isFalse();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /** 取并发任务结果：成功返回 "OK"，PET_ALREADY_EXISTS 返回 "ALREADY_EXISTS"，其他异常上抛。 */
+    private static String outcomeOf(java.util.concurrent.Future<?> future) throws Exception {
+        try {
+            future.get(20, TimeUnit.SECONDS);
+            return "OK";
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof RenException re
+                    && re.getCode() == ErrorCode.PET_ALREADY_EXISTS) {
+                return "ALREADY_EXISTS";
+            }
+            throw e;
+        }
+    }
+
     /** 并发测试只等待明确事件，超时立即失败，避免失去因果关系的固定 sleep。 */
     private static void await(CountDownLatch latch) {
         try {

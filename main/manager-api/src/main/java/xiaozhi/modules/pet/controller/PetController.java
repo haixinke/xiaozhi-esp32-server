@@ -32,7 +32,8 @@ public class PetController {
     @PostMapping("/adopt")
     @Operation(summary = "领养蛋")
     @RequiresPermissions("sys:role:normal")
-    public Result<PetVO> adopt(@Valid @RequestBody PetAdoptDTO dto) {
+    public Result<PetVO> adopt(@RequestBody(required = false) PetAdoptDTO dto) {
+        // 邀请码下线后首页「免费领取」不再携带请求体；DTO 全字段可选，由服务端按 FREE 处理
         Long userId = SecurityUser.getUserId();
         PetVO pet = petService.adopt(userId, dto);
         return new Result<PetVO>().ok(pet);

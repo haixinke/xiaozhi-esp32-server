@@ -35,7 +35,6 @@ import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.vo.PetVO;
 import xiaozhi.modules.wechat.service.WechatPhoneGate;
 
-import java.lang.reflect.Field;
 import java.util.Locale;
 import java.util.Set;
 
@@ -56,8 +55,8 @@ import static org.mockito.Mockito.when;
 class PetServiceImplAdoptTest {
 
     private static final Set<String> PROTOTYPES = Set.of("锦鲤", "玉兔");
+    // 历史演示快孵码值（与代码中下线的 quickHatchCode 配置同名），仅用于断言老邀请码字段不再生效
     private static final String DEMO_QUICK_HATCH_CODE = "EGG-DEMO-HATCH";
-    private static final int HATCH_DURATION_MINUTES = 24 * 60; // 1440
 
     @BeforeAll
     static void initMessageSource() {
@@ -94,7 +93,6 @@ class PetServiceImplAdoptTest {
                 memoryDao, userProfileDao, inviteService, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties,
                 wechatPhoneGate, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
-        setQuickHatchCode(DEMO_QUICK_HATCH_CODE);
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
     }
 
@@ -137,31 +135,27 @@ class PetServiceImplAdoptTest {
     }
 
     @Test
-    @DisplayName("未绑定手机号 - 可以领取并进入孵化体验")
-    void adopt_phoneNotBound_createsEggAndConsumesInvite() {
+    @DisplayName("未绑定手机号 - 可以免费领取并进入孵化体验")
+    void adopt_phoneNotBound_createsFreeEgg() {
+        // 邀请码下线后手机号仍在破壳后才需要：未绑定不影响免费领取（spec）
         Long userId = 1000L;
         PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("EGG-ABCD-1");
 
         PetVO result = petService.adopt(userId, dto);
         assertThat(result.getHatchStatus()).isEqualTo("EGG");
         verify(petDao).insert(any(PetEntity.class));
-        verify(inviteService).consume("EGG-ABCD-1", userId);
         verifyNoInteractions(wechatPhoneGate);
     }
 
     @Test
-    @DisplayName("有效邀请码 - 创建EGG态蛋并核销邀请码，不生成任何破壳档案")
-    void adopt_validInviteCode_createsEggPetAndConsumesCode() {
-        // Arrange
+    @DisplayName("免费领取 - 创建EGG态蛋，不生成任何破壳档案")
+    void adopt_freeAdoption_createsEggPetWithoutBirthProfile() {
         Long userId = 1001L;
         PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("EGG-ABCD-1");
 
-        // Act
         PetVO result = petService.adopt(userId, dto);
 
-        // Assert: 蛋已插入
+        // 蛋已插入
         ArgumentCaptor<PetEntity> captor = ArgumentCaptor.forClass(PetEntity.class);
         verify(petDao).insert(captor.capture());
         PetEntity saved = captor.getValue();
@@ -187,11 +181,8 @@ class PetServiceImplAdoptTest {
         long span = saved.getExpectedHatchTime().getTime() - saved.getHatchStartTime().getTime();
         assertThat(span).isEqualTo(hatchDurationMs);
 
-        // 创建来源：邀请码（激活码）领养入口
-        assertThat(saved.getSource()).isEqualTo("INVITE_CODE");
-
-        // 邀请码已核销
-        verify(inviteService).consume(eq("EGG-ABCD-1"), eq(userId));
+        // 创建来源：免费领取
+        assertThat(saved.getSource()).isEqualTo("FREE");
 
         // 返回 VO 与实体一致
         assertThat(result.getHatchStatus()).isEqualTo("EGG");
@@ -199,22 +190,9 @@ class PetServiceImplAdoptTest {
     }
 
     @Test
-    @DisplayName("邀请码前后空白被 trim 后核销")
-    void adopt_inviteCodeWithSpaces_isTrimmedBeforeConsume() {
-        Long userId = 1002L;
-        PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("  EGG-XYZ-2  ");
-
-        petService.adopt(userId, dto);
-
-        verify(inviteService).consume(eq("EGG-XYZ-2"), eq(userId));
-    }
-
-    @Test
     @DisplayName("prototype 由后端随机，落在锦鲤/玉兔白名单内")
     void adopt_prototype_randomWithinWhitelist() {
         PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("CODE-1");
 
         for (int i = 0; i < 20; i++) {
             PetVO result = petService.adopt(1L, dto);
@@ -223,28 +201,9 @@ class PetServiceImplAdoptTest {
     }
 
     @Test
-    @DisplayName("无效邀请码 - 异常向上抛出（运行期由 @Transactional 回滚蛋，不产生孤儿蛋）")
-    void adopt_invalidInviteCode_propagatesAndNoSafePet() {
-        Long userId = 1003L;
-        PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("BAD-CODE");
-        when(inviteService.consume(eq("BAD-CODE"), eq(userId)))
-                .thenThrow(new RenException("邀请码无效"));
-
-        // Assert: 异常向上抛出（运行期外层事务将回滚 petDao.insert）
-        assertThatThrownBy(() -> petService.adopt(userId, dto))
-                .isInstanceOf(RenException.class);
-
-        verify(petDao).insert(any(PetEntity.class));
-        // 邀请码核销确实被调用了（失败发生在其内部）
-        verify(inviteService).consume(eq("BAD-CODE"), eq(userId));
-    }
-
-    @Test
     @DisplayName("userId 为空 - 抛 USER_NOT_LOGIN，不建蛋不核销")
     void adopt_nullUserId_throwsAndDoesNothing() {
         PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("CODE-2");
 
         assertThatThrownBy(() -> petService.adopt(null, dto))
                 .isInstanceOf(RenException.class);
@@ -254,11 +213,120 @@ class PetServiceImplAdoptTest {
     }
 
     @Test
-    @DisplayName("账号已有宠物 - 拒绝领养且不创建或核销邀请码")
-    void adopt_existingPet_throwsAndDoesNotCreateOrConsumeInviteCode() {
+    @DisplayName("账号已有宠物 - 拒绝领养")
+    void adopt_existingPet_throwsAndDoesNotCreate() {
         Long userId = 1004L;
         PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("CODE-EXISTS");
+        when(petDao.selectList(any())).thenReturn(java.util.List.of(occupiedPet()));
+
+        assertThatThrownBy(() -> petService.adopt(userId, dto))
+                .isInstanceOf(RenException.class)
+                .satisfies(exception -> assertThat(((RenException) exception).getCode())
+                        .isEqualTo(ErrorCode.PET_ALREADY_EXISTS));
+
+        verify(petDao, never()).insert(any(PetEntity.class));
+    }
+
+    @Test
+    @DisplayName("并发重复创建 - 唯一索引冲突转为账号已有宠物")
+    void adopt_duplicateUserId_throwsPetAlreadyExists() {
+        Long userId = 1005L;
+        PetAdoptDTO dto = new PetAdoptDTO();
+        when(petDao.insert(any(PetEntity.class))).thenThrow(new DuplicateKeyException("duplicate user_id"));
+
+        assertThatThrownBy(() -> petService.adopt(userId, dto))
+                .isInstanceOf(RenException.class)
+                .satisfies(exception -> assertThat(((RenException) exception).getCode())
+                        .isEqualTo(ErrorCode.PET_ALREADY_EXISTS));
+    }
+
+    @Test
+    @DisplayName("免费领取 - 无邀请码：source=FREE，不核销、不触发演示快孵")
+    void adopt_noInviteCode_createsFreeEggWithoutConsumeOrQuickHatch() {
+        // ticket 02：邀请码下线后，老调用方带 inviteCode 也走免费领取路径
+        Long userId = 3001L;
+        PetAdoptDTO dto = new PetAdoptDTO();
+        dto.setInviteCode(null);
+
+        PetVO result = petService.adopt(userId, dto);
+
+        ArgumentCaptor<PetEntity> captor = ArgumentCaptor.forClass(PetEntity.class);
+        verify(petDao).insert(captor.capture());
+        PetEntity saved = captor.getValue();
+        assertThat(saved.getSource()).isEqualTo("FREE");
+        assertThat(saved.getHatchStatus()).isEqualTo("EGG");
+        assertThat(saved.getUserId()).isEqualTo(userId);
+        assertThat(PROTOTYPES).contains(saved.getPrototype());
+        // 不核销、不演示快孵（走普通 24h 孵化）
+        verify(inviteService, never()).consume(any(), any());
+        verify(petDao, never()).updateById(any(PetEntity.class));
+        assertThat(saved.getAcceleratedMinutes()).isZero();
+        // 返回 VO 与实体一致
+        assertThat(result.getHatchStatus()).isEqualTo("EGG");
+        assertThat(result.getPrototype()).isEqualTo(saved.getPrototype());
+    }
+
+    @Test
+    @DisplayName("免费领取 - null DTO 体：仍走免费领取，与 inviteCode=null 等价")
+    void adopt_nullDto_treatedAsFreeAdoption() {
+        // ticket 02：首页「免费领取」不带请求体提交，服务端须接受
+        Long userId = 3002L;
+        PetVO result = petService.adopt(userId, null);
+        assertThat(result.getHatchStatus()).isEqualTo("EGG");
+        ArgumentCaptor<PetEntity> captor = ArgumentCaptor.forClass(PetEntity.class);
+        verify(petDao).insert(captor.capture());
+        assertThat(captor.getValue().getSource()).isEqualTo("FREE");
+        verify(inviteService, never()).consume(any(), any());
+    }
+
+    @Test
+    @DisplayName("免费领取 - 老 inviteCode 字段不再核销、不触发演示快孵")
+    void adopt_legacyInviteCodeField_treatedAsFreeAdoption() {
+        // ticket 02：邀请码下线后，老客户端带 inviteCode 仍走免费领取
+        // 不再走 inviteService.consume 也不触发演示快孵（无论是否等于 quickHatchCode）
+        Long userId = 3003L;
+        PetAdoptDTO dto = new PetAdoptDTO();
+        dto.setInviteCode("LEGACY-CODE-1");
+
+        PetVO result = petService.adopt(userId, dto);
+
+        ArgumentCaptor<PetEntity> captor = ArgumentCaptor.forClass(PetEntity.class);
+        verify(petDao).insert(captor.capture());
+        assertThat(captor.getValue().getSource()).isEqualTo("FREE");
+        // 不再核销邀请码
+        verify(inviteService, never()).consume(any(), any());
+        // 不触发演示快孵
+        verify(petDao, never()).updateById(any(PetEntity.class));
+        assertThat(captor.getValue().getAcceleratedMinutes()).isZero();
+        assertThat(result.getHatchStatus()).isEqualTo("EGG");
+    }
+
+    @Test
+    @DisplayName("免费领取 - 老演示快孵码不再生效：仍走 FREE 普通孵化")
+    void adopt_legacyQuickHatchCode_treatedAsFreeAdoption() {
+        // ticket 02：演示快孵入口一并下线
+        Long userId = 3004L;
+        PetAdoptDTO dto = new PetAdoptDTO();
+        dto.setInviteCode(DEMO_QUICK_HATCH_CODE);
+
+        PetVO result = petService.adopt(userId, dto);
+
+        ArgumentCaptor<PetEntity> captor = ArgumentCaptor.forClass(PetEntity.class);
+        verify(petDao).insert(captor.capture());
+        assertThat(captor.getValue().getSource()).isEqualTo("FREE");
+        assertThat(captor.getValue().getAcceleratedMinutes()).isZero();
+        verify(inviteService, never()).consume(any(), any());
+        verify(petDao, never()).updateById(any(PetEntity.class));
+        assertThat(result.getHatchStatus()).isEqualTo("EGG");
+    }
+
+    @Test
+    @DisplayName("免费领取 - 已有未删除宠物：拒绝（任意来源），不建蛋")
+    void adopt_freeAdoption_rejectsWhenAnyActivePetExists() {
+        // ticket 02：免费名额与 NFC 共享同一占用规则
+        Long userId = 3005L;
+        PetAdoptDTO dto = new PetAdoptDTO();
+        dto.setInviteCode(null);
         when(petDao.selectList(any())).thenReturn(java.util.List.of(occupiedPet()));
 
         assertThatThrownBy(() -> petService.adopt(userId, dto))
@@ -268,99 +336,6 @@ class PetServiceImplAdoptTest {
 
         verify(petDao, never()).insert(any(PetEntity.class));
         verify(inviteService, never()).consume(any(), any());
-    }
-
-    @Test
-    @DisplayName("并发重复创建 - 唯一索引冲突转为账号已有宠物且不核销邀请码")
-    void adopt_duplicateUserId_throwsAndDoesNotConsumeInviteCode() {
-        Long userId = 1005L;
-        PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("CODE-DUPLICATE");
-        when(petDao.insert(any(PetEntity.class))).thenThrow(new DuplicateKeyException("duplicate user_id"));
-
-        assertThatThrownBy(() -> petService.adopt(userId, dto))
-                .isInstanceOf(RenException.class)
-                .satisfies(exception -> assertThat(((RenException) exception).getCode())
-                        .isEqualTo(ErrorCode.PET_ALREADY_EXISTS));
-
-        verify(inviteService, never()).consume(any(), any());
-    }
-
-    @Test
-    @DisplayName("演示快速破壳码 - 孵化进度100%且跳过邀请码核销")
-    void adopt_demoQuickHatchCode_setsProgress100AndSkipsConsume() {
-        Long userId = 2001L;
-        PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode(DEMO_QUICK_HATCH_CODE);
-
-        long before = System.currentTimeMillis();
-        PetVO result = petService.adopt(userId, dto);
-        long after = System.currentTimeMillis();
-
-        // 蛋已插入并更新
-        verify(petDao).insert(any(PetEntity.class));
-        verify(petDao).updateById(any(PetEntity.class));
-
-        // 邀请码核销从未被调用
-        verify(inviteService, never()).consume(any(), any());
-
-        // 从返回 VO 验证进度满
-        assertThat(result.getHatchStatus()).isEqualTo("EGG");
-        assertThat(result.getAcceleratedMinutes()).isEqualTo(HATCH_DURATION_MINUTES);
-        assertThat(result.getNickname()).isEqualTo("蛋宝宝");
-        assertThat(result.getExpectedHatchTime()).isNotNull();
-        // expectedHatchTime 应在 [before, after] 区间内，表示设为当前时间
-        long expectedTs = result.getExpectedHatchTime().getTime();
-        assertThat(expectedTs).isBetween(before, after);
-
-        // hatchStartTime 不变（仍为领养时刻）
-        assertThat(result.getHatchStartTime()).isNotNull();
-        // expectedHatchTime 不应晚于 hatchStartTime
-        assertThat(result.getExpectedHatchTime().getTime())
-                .isLessThanOrEqualTo(result.getHatchStartTime().getTime() + 1000);
-    }
-
-    @Test
-    @DisplayName("演示快速破壳码 - 大小写不敏感")
-    void adopt_demoCodeCaseInsensitive_works() {
-        Long userId = 2002L;
-        PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("egg-demo-hatch");
-
-        petService.adopt(userId, dto);
-
-        // 邀请码核销从未被调用
-        verify(inviteService, never()).consume(any(), any());
-        // 蛋已更新（快速破壳分支调用了 updateById）
-        verify(petDao).updateById(any(PetEntity.class));
-    }
-
-    @Test
-    @DisplayName("正常邀请码在演示码功能存在时仍正常核销")
-    void adopt_normalCodeStillWorks_afterDemoFeature() {
-        Long userId = 2003L;
-        PetAdoptDTO dto = new PetAdoptDTO();
-        dto.setInviteCode("NORMAL-CODE-1");
-
-        petService.adopt(userId, dto);
-
-        // 正常核销被调用
-        verify(inviteService).consume(eq("NORMAL-CODE-1"), eq(userId));
-        // 不应调用 updateById（仅快速破壳分支才调用）
-        verify(petDao, never()).updateById(any(PetEntity.class));
-    }
-
-    /**
-     * 通过反射设置 PetServiceImpl 的 quickHatchCode 字段（@Value 注入在单元测试中不生效）。
-     */
-    private void setQuickHatchCode(String code) {
-        try {
-            Field field = PetServiceImpl.class.getDeclaredField("quickHatchCode");
-            field.setAccessible(true);
-            field.set(petService, code);
-        } catch (NoSuchFieldException | IllegalAccessException e) {
-            throw new IllegalStateException("无法设置 quickHatchCode 字段", e);
-        }
     }
 
     @Test

@@ -23,7 +23,6 @@ import xiaozhi.common.utils.SpringContextUtils;
 import xiaozhi.modules.agent.dao.AiAgentChatHistoryDao;
 import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.device.dao.DeviceDao;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.llm.service.LLMService;
 import xiaozhi.modules.pet.config.PetAvatarProperties;
 import xiaozhi.modules.pet.config.PetCollectionCardProperties;
@@ -75,7 +74,6 @@ class PetServiceImplAdoptTest {
     @Mock private AiAgentChatHistoryDao chatHistoryDao;
     @Mock private MemoryDao memoryDao;
     @Mock private UserProfileDao userProfileDao;
-    @Mock private InviteService inviteService;
     @Mock private AgentService agentService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private xiaozhi.modules.pet.service.PetCollectionCardService petCollectionCardService;
@@ -90,7 +88,7 @@ class PetServiceImplAdoptTest {
         PetAvatarProperties avatarProperties = buildAvatarProperties();
         PetCollectionCardProperties collectionCardProperties = buildCollectionCardProperties();
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
-                memoryDao, userProfileDao, inviteService, agentService, null, eventPublisher,
+                memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties,
                 wechatPhoneGate, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
@@ -209,7 +207,6 @@ class PetServiceImplAdoptTest {
                 .isInstanceOf(RenException.class);
 
         verify(petDao, never()).insert(any(PetEntity.class));
-        verify(inviteService, never()).consume(any(), any());
     }
 
     @Test
@@ -258,7 +255,6 @@ class PetServiceImplAdoptTest {
         assertThat(saved.getUserId()).isEqualTo(userId);
         assertThat(PROTOTYPES).contains(saved.getPrototype());
         // 不核销、不演示快孵（走普通 24h 孵化）
-        verify(inviteService, never()).consume(any(), any());
         verify(petDao, never()).updateById(any(PetEntity.class));
         assertThat(saved.getAcceleratedMinutes()).isZero();
         // 返回 VO 与实体一致
@@ -276,14 +272,13 @@ class PetServiceImplAdoptTest {
         ArgumentCaptor<PetEntity> captor = ArgumentCaptor.forClass(PetEntity.class);
         verify(petDao).insert(captor.capture());
         assertThat(captor.getValue().getSource()).isEqualTo("FREE");
-        verify(inviteService, never()).consume(any(), any());
     }
 
     @Test
     @DisplayName("免费领取 - 老 inviteCode 字段不再核销、不触发演示快孵")
     void adopt_legacyInviteCodeField_treatedAsFreeAdoption() {
         // ticket 02：邀请码下线后，老客户端带 inviteCode 仍走免费领取
-        // 不再走 inviteService.consume 也不触发演示快孵（无论是否等于 quickHatchCode）
+        // ticket 03：邀请码模块已下线签发与核销；此处验证不再触发演示快孵
         Long userId = 3003L;
         PetAdoptDTO dto = new PetAdoptDTO();
         dto.setInviteCode("LEGACY-CODE-1");
@@ -294,7 +289,6 @@ class PetServiceImplAdoptTest {
         verify(petDao).insert(captor.capture());
         assertThat(captor.getValue().getSource()).isEqualTo("FREE");
         // 不再核销邀请码
-        verify(inviteService, never()).consume(any(), any());
         // 不触发演示快孵
         verify(petDao, never()).updateById(any(PetEntity.class));
         assertThat(captor.getValue().getAcceleratedMinutes()).isZero();
@@ -315,7 +309,6 @@ class PetServiceImplAdoptTest {
         verify(petDao).insert(captor.capture());
         assertThat(captor.getValue().getSource()).isEqualTo("FREE");
         assertThat(captor.getValue().getAcceleratedMinutes()).isZero();
-        verify(inviteService, never()).consume(any(), any());
         verify(petDao, never()).updateById(any(PetEntity.class));
         assertThat(result.getHatchStatus()).isEqualTo("EGG");
     }
@@ -335,7 +328,6 @@ class PetServiceImplAdoptTest {
                         .isEqualTo(ErrorCode.PET_ALREADY_EXISTS));
 
         verify(petDao, never()).insert(any(PetEntity.class));
-        verify(inviteService, never()).consume(any(), any());
     }
 
     @Test

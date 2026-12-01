@@ -34,11 +34,6 @@ let starBalanceCalls = 0;
 let savedPetVO = null;
 let showTabBarCalls = 0;
 let storedPet = null;
-let inviteMineResult = null;
-let inviteMineError = null;
-let inviteMineCalls = 0;
-let pendingInvite = null;
-let clearPendingCalls = 0;
 // 免费领取入口测试钩子：监控 POST /pet/adopt 调用与并发拦截
 let requestPostCalls = [];
 let requestPostResult = null;
@@ -190,16 +185,15 @@ const petStoreMock = {
 
 const inviteApiMock = {
   getMine: async () => {
-    inviteMineCalls += 1;
-    if (inviteMineError) throw inviteMineError;
-    return inviteMineResult;
+    throw new Error('invite-api must not be called from home.js after ticket 03');
   }
 };
 const shareInviteMock = {
-  getPending: () => pendingInvite,
+  getPending: () => {
+    throw new Error('share-invite must not be called from home.js after ticket 03');
+  },
   clearPending: () => {
-    clearPendingCalls += 1;
-    pendingInvite = null;
+    throw new Error('share-invite must not be called from home.js after ticket 03');
   }
 };
 const requestMock = {
@@ -462,11 +456,6 @@ function resetScenario() {
   savedPetVO = null;
   showTabBarCalls = 0;
   storedPet = null;
-  inviteMineResult = null;
-  inviteMineError = null;
-  inviteMineCalls = 0;
-  pendingInvite = null;
-  clearPendingCalls = 0;
   requestPostCalls = [];
   requestPostResult = null;
   requestPostError = null;
@@ -722,111 +711,28 @@ async function run() {
   assert.strictEqual(failedHatch.data.showPhoneAuthorization, false, 'failed hatch never requires binding');
   assert.strictEqual(toastTitle, '破壳失败，请稍后重试');
 
-  // ===== 既有业务回归断言（分享、邀请、设备绑定、冷启动） =====
+  // ===== 既有业务回归断言（分享、设备绑定、冷启动） =====
+  // ticket 03: 邀请码下线，分享不再携带 inviteCode
   resetScenario();
   cachedSession = { userId: 42, hasPhone: true };
-  inviteMineResult = { code: 'EGG-ABCD', remaining: 3, status: 1 };
   const sharePage = makePage();
   sharePage.onLoad();
   await flushPageTasks();
-  assert.strictEqual(inviteMineCalls, 1, 'home load should preload the personal invitation code');
   assert.deepStrictEqual(
     sharePage.onShareAppMessage(),
     {
       title: '一起来养蛋宝宝吧',
-      path: '/pages/home/home?v=1&source=home_share&inviteCode=EGG-ABCD'
+      path: '/pages/home/home?v=1&source=home_share'
     },
-    'an active personal invitation code should be included in the synchronous share path'
+    'friend sharing must be a plain home share without an invitation code'
   );
   assert.deepStrictEqual(
     sharePage.onShareTimeline(),
     {
       title: '一起来养蛋宝宝吧'
     },
-    'timeline sharing must not carry or prefill a personal invitation code'
+    'timeline sharing must not carry an invitation code'
   );
-
-  resetScenario();
-  cachedSession = { userId: 42, hasPhone: true };
-  inviteMineError = new Error('network unavailable');
-  const fallbackSharePage = makePage();
-  fallbackSharePage.onLoad();
-  await flushPageTasks();
-  assert.deepStrictEqual(
-    fallbackSharePage.onShareAppMessage(),
-    {
-      title: '一起来养蛋宝宝吧',
-      path: '/pages/home/home?v=1&source=home_share'
-    },
-    'a failed invitation lookup should still provide a privacy-safe base share'
-  );
-  assert.deepStrictEqual(
-    fallbackSharePage.onShareTimeline(),
-    {
-      title: '一起来养蛋宝宝吧'
-    },
-    'timeline sharing should remain a plain home share without an invitation query'
-  );
-
-  resetScenario();
-  cachedSession = { userId: 42, hasPhone: true };
-  inviteMineResult = { code: 'EGG-USED', remaining: 0, status: 1 };
-  const exhaustedSharePage = makePage();
-  exhaustedSharePage.onLoad();
-  await flushPageTasks();
-  assert.deepStrictEqual(
-    exhaustedSharePage.onShareAppMessage(),
-    {
-      title: '一起来养蛋宝宝吧',
-      path: '/pages/home/home?v=1&source=home_share'
-    },
-    'an exhausted code should not be exposed in the share path'
-  );
-
-  resetScenario();
-  pendingInvite = { code: 'ABCDE', source: 'home_share', version: 1, receivedAt: Date.now() };
-  const pendingInvitePage = makePage();
-  await pendingInvitePage.loadPetFromServer();
-  assert.strictEqual(pendingInvitePage.data.hasPendingInvite, true,
-    'a petless user with a pending friend invite should see the invitation CTA');
-  assert.strictEqual(clearPendingCalls, 0, 'a petless user should retain the friend invitation');
-
-  resetScenario();
-  pendingInvite = { code: 'ABCDE', source: 'home_share', version: 1, receivedAt: Date.now() };
-  requestGetError = new Error('network unavailable');
-  const failedRestorePage = makePage();
-  await failedRestorePage.loadPetFromServer();
-  assert.strictEqual(failedRestorePage.data.hasPendingInvite, false,
-    'a failed pet restoration must not expose the pending invitation CTA');
-  assert.strictEqual(failedRestorePage.data.petRestoreError, '宠物状态加载失败，请重试',
-    'a failed pet restoration should surface a retryable error state');
-  assert.strictEqual(clearPendingCalls, 0,
-    'a failed pet restoration must retain the pending invitation for a later retry');
-  requestGetError = null;
-  await failedRestorePage.onRetryPetRestore();
-  assert.strictEqual(failedRestorePage.data.petRestoreError, '',
-    'a successful retry should clear the pet restoration error');
-  assert.strictEqual(failedRestorePage.data.hasPendingInvite, true,
-    'a successful petless retry should restore the pending invitation CTA');
-
-  resetScenario();
-  storedPet = { id: 'pet-1', hatchStatus: 'HATCHED', prototype: '玉兔' };
-  pendingInvite = { code: 'ABCDE', source: 'home_share', version: 1, receivedAt: Date.now() };
-  const existingPetPage = makePage();
-  existingPetPage.setData({ authChecked: true });
-  existingPetPage.onShow();
-  assert.strictEqual(clearPendingCalls, 1, 'an existing pet should clear a pending friend invitation');
-  assert.strictEqual(existingPetPage.data.hasPendingInvite, false,
-    'an existing pet should not show the invitation CTA');
-
-  resetScenario();
-  cachedSession = { userId: 42, hasPhone: true };
-  pendingInvite = { code: 'ABCDE', source: 'home_share', version: 1, receivedAt: Date.now() };
-  inviteMineResult = { code: 'ABCDE', remaining: 3, status: 1 };
-  const selfInvitePage = makePage();
-  selfInvitePage.onLoad();
-  await flushPageTasks();
-  assert.strictEqual(clearPendingCalls, 1, 'opening a personal invitation should clear the self-invite context');
 
   // ===== ticket 02: 首页「免费领取」 =====
   // 空首页点击「免费领取」直接 POST /pet/adopt（无请求体），成功后保存 PetVO 并刷新首页

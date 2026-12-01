@@ -105,12 +105,7 @@ mybatis-plus:
     blobType: BLOB
     boolValue: TRUE
 
-# 快速破壳演示配置
-# 演示用特殊邀请码，输入此码领养后孵化进度直接100%，可立即破壳
-# 生产环境可通过环境变量 PET_QUICK_HATCH_CODE 修改或留空禁用
 pet:
-  quick-hatch:
-    code: ${PET_QUICK_HATCH_CODE:}
   # AI生图：免费用户每日成功次数上限（失败/审核驳回不计次）
   image-gen:
     daily-limit: ${PET_IMAGE_GEN_DAILY_LIMIT:3}

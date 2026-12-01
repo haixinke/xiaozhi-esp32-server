@@ -48,13 +48,12 @@ main/egg-miniprogram/
 |---|---|
 | 微信登录 | `app.js` → `wx.login` → `POST /wechat/login` |
 | 手机号绑定 | `pages/home` 破壳动画结束且服务端成功后 → `POST /wechat/bindPhone`（账号级后续功能门槛） |
-| 领养 | `pages/add-device` → `POST /pet/adopt`（激活码即邀请码） |
+| 领养 | `pages/home`「免费领取」→ `POST /pet/adopt`（无请求体，服务端按 FREE 处理）；NFC 触碰 → `pages/nfc-claim` → 预览/确认接口 |
 | 孵化修炼 | `pages/home` 等 → `POST /pet/{id}/hatch-action` |
 | 破壳 | `pet-store.createCollectionCard()` → `POST /pet/{id}/hatch`，与破壳动画共同结束后刷新首页 |
 | 每日心情 | `GET /pet/list` 懒生成 `todayMood`，无值时前端本地 fallback |
 | 听你说答题 | `pages/listen` → `listen-session.js` 管理答题会话 → `listen-api.js` 调用抽题、提交与反馈查询 |
 | 语音对话 | `pages/chat` → `ota.js` 取 WS 凭证 → `websocket.js` → `audio.js` 播放 |
-| 邀请码 | `pages/invite-codes` → `GET /invite/mine` |
 
 登录态由 `utils/auth.js` 管理（提前 5 分钟续期，401 静默重登）。
 
@@ -72,7 +71,7 @@ main/egg-miniprogram/
 - `POST /wechat/bindPhone`（需认证）：`button open-type="getPhoneNumber"` 回调 `code` 绑定手机号
 - `GET/PUT /wechat/profile`：查询/更新用户资料；`POST /wechat/avatar`：上传头像到 OSS
 
-**token / openid / wx.login code 严禁落日志、严禁入库**。未绑定手机号可通过邀请码或 NFC 领取并体验孵化，破壳动画结束且服务端确认成功后，必须完成手机号绑定才能继续使用后续功能。手机号用于后续手机号登录，本次不新增手机号登录能力。
+**token / openid / wx.login code 严禁落日志、严禁入库**。未绑定手机号可免费领取或通过 NFC 领取并体验孵化，破壳动画结束且服务端确认成功后，必须完成手机号绑定才能继续使用后续功能。手机号用于后续手机号登录，本次不新增手机号登录能力。
 
 该门槛按账号全部宠物判断，覆盖存量账号、冷启动和回到前台，切换当前宠物不能绕过；已绑定账号不重复授权。首页复用手机号弹层，无跳过入口，拒绝或绑定失败保留破壳成果并允许重试，隐私与条款保持可读。后续页面显式使用 `utils/phone-gate.js` 的 `withPhoneGate`，在加载、显示和画布就绪生命周期先检查门槛；受限接口或 OTA 返回 `10228` 时保留登录态并回首页绑定，服务端仍是最终访问控制依据。
 
@@ -106,10 +105,10 @@ main/egg-miniprogram/
 
 ### 设备 / 宠物身份模型
 
-当前产品规则：**NFC 渠道可领养多只，同一原型（锦鲤/玉兔）全局限一只；邀请码渠道仍限一只**（邀请码领养是产品前期验证阶段的中间产物，保留兼容、不再作为主流程）。原型占用全局判定、与渠道无关；重复领养（同原型 / 邀请码渠道超限额）由后端预检查拦截，两条领养入口（邀请码、NFC 触碰）共用错误码 `PET_ALREADY_EXISTS`(10206)。`openid` 不能当 device id。聊天身份下沉到宠物级：
+当前产品规则：**NFC 渠道可领养多只，同一原型（锦鲤/玉兔）全局限一只；免费渠道限一只，且被 NFC 领取替换**。原型占用全局判定、与渠道无关；重复领养由后端预检查拦截，两条领养入口（免费、NFC 触碰）共用错误码 `PET_ALREADY_EXISTS`(10206)。`openid` 不能当 device id。聊天身份下沉到宠物级：
 
 ```
-微信用户(openid) ──1:N（NFC 按原型限一只；邀请码渠道限一只）── 蛋宝宝(ai_pet) ──1:1── 虚拟设备(ai_device) ──1:1── agent(ai_agent)
+微信用户(openid) ──1:N（NFC 按原型限一只；免费渠道限一只）── 蛋宝宝(ai_pet) ──1:1── 虚拟设备(ai_device) ──1:1── agent(ai_agent)
 ```
 
 - 领养只建 `ai_pet`（`deviceId=null`）；破壳时才建 `ai_device` + `agent`（懒创建）

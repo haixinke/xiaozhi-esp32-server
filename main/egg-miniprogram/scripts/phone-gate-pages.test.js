@@ -29,7 +29,6 @@ Module._load = function (request, parent, isMain) {
     isPhoneBindingContextCurrent: () => true
   };
   if (request.endsWith('/pet-store')) return petStore;
-  if (request.endsWith('/invite-api')) return { getMine: async () => null };
   if (request === '../../utils/drawing-api') return {
     config: async () => ({ earnStars: 0, consumeStars: 0, remainingPlays: 2 }),
     start: async () => { gameStarts += 1; return { sessionId: 'fixture-session', referenceId: 'short_pencil' }; }

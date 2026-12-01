@@ -58,11 +58,12 @@
 
 ```
 pages/home/home（无蛋空态）
-  └── 点击「添加设备 / 领蛋」
-        └── wx.navigateTo → pages/add-device/add-device
-              └── 输入激活码验证成功
-                    └── wx.switchTab → pages/home/home
+  └── 点击「免费领取」
+        └── POST /pet/adopt（无请求体）
+              └── 成功后刷新 pages/home/home 进入孵化
 ```
+
+也可通过 NFC 触碰实体蛋进入 `pages/nfc-claim/nfc-claim` 领取。
 
 ### 孵化流程
 
@@ -136,10 +137,8 @@ pages/my/my
   │                             └── wx.navigateBack
   ├── 帮助中心
   │     └── wx.navigateTo → pages/help/help
-  ├── 隐私协议
-  │     └── wx.navigateTo → pages/privacy/privacy
-  └── 我的激活码
-        └── wx.navigateTo → pages/invite-codes/invite-codes
+  └── 隐私协议
+        └── wx.navigateTo → pages/privacy/privacy
 ```
 
 辅助页面基本都是单向进入：从 `my` 进入，返回即回到 `my`。
@@ -152,7 +151,7 @@ pages/my/my
 
 | 页面 | 校验条件 | 不满足时的行为 |
 | --- | --- | --- |
-| `pages/home/home` | 当前是否有蛋 | 无蛋时显示空态，引导去 `add-device` |
+| `pages/home/home` | 当前是否有蛋 | 无蛋时显示空态，提供「免费领取」入口 |
 | `pages/hatch-guide/hatch-guide` | 当前是否有 pet | 无 pet 时 `switchTab` 回 `home` |
 | `pages/chat/chat` | 是否已破壳 | 未破壳则 `navigateBack` |
 | `pages/pet-detail/pet-detail` | 是否已破壳 | 未破壳则 `navigateBack` |
@@ -164,7 +163,7 @@ pages/my/my
 
 - **入口永远走 `welcome`**，但老用户会秒切到 `home`。
 - **只有两个老家**：`home`（蛋宝宝）和 `my`（我的）。
-- **没蛋先领蛋**：`home` → `add-device` → 成功后回到 `home`。
+- **没蛋先领蛋**：`home` → 点击「免费领取」按钮 → 成功后回到 `home` 进入孵化。
 - **孵化做任务**：`home` → `hatch-guide` → `nickname / wish / lesson / doodle` → 返回 `hatch-guide`。
 - **能破壳就破壳**：`home` → `hatch` → `collection-card?new=1`。
 - **破壳后聊天/看档案**：`home` → `chat` / `pet-detail`。

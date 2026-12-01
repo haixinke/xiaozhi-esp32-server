@@ -24,7 +24,6 @@ import xiaozhi.modules.agent.entity.AgentEntity;
 import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.device.dao.DeviceDao;
 import xiaozhi.modules.device.entity.DeviceEntity;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.llm.service.LLMService;
 import xiaozhi.modules.pet.config.PetAvatarProperties;
 import xiaozhi.modules.pet.config.PetCollectionCardProperties;
@@ -75,7 +74,6 @@ class PetServiceImplHatchTest {
     @Mock private AiAgentChatHistoryDao chatHistoryDao;
     @Mock private MemoryDao memoryDao;
     @Mock private UserProfileDao userProfileDao;
-    @Mock private InviteService inviteService;
     @Mock private AgentService agentService;
     @Mock private CollectionCardImageService collectionCardImageService;
     @Mock private xiaozhi.modules.pet.service.PetCollectionCardService petCollectionCardService;
@@ -90,7 +88,7 @@ class PetServiceImplHatchTest {
         PetAvatarProperties avatarProperties = buildAvatarProperties();
         PetCollectionCardProperties collectionCardProperties = buildCollectionCardProperties();
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
-                memoryDao, userProfileDao, inviteService, agentService, null, eventPublisher,
+                memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, null, null,
                 companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());

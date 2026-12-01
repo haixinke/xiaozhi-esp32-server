@@ -19,7 +19,7 @@ const STATES = {
   NETWORK_ERROR: 'NETWORK_ERROR'
 };
 
-// 后端错误码：该账号已创建过宠物（一人一宠约束，与邀请码领养同码）
+// 后端错误码：该账号已创建过宠物（一人一宠约束，与免费领养同码）
 const ERR_PET_ALREADY_EXISTS = 10206;
 
 const STATUS_LABELS = {
@@ -165,7 +165,7 @@ Page({
       petStore.savePetFromVO(result.pet);
       clearPendingNfcClaimIntent();
       getApp().globalData.welcomeCompleted = true;
-      // replacedInvitePet：渠道互斥（ADR 0007），本次领取静默替换了邀请码宠物，
+      // replacedInvitePet：渠道互斥（ADR 0007），本次领取静默替换了原免费/历史邀请码宠物，
       // 成功页带一句轻提示避免用户误以为原有宠物数据无故丢失
       this.setData({
         state: STATES.SUCCESS,

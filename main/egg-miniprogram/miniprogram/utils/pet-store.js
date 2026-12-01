@@ -192,73 +192,6 @@ function refreshPets(options) {
   return petRoster.refreshPets(mapPetFromVO, options);
 }
 
-function mockCodeError(code) {
-  const value = code.toUpperCase();
-  const errors = {
-    INVALID: '激活码无效，请检查后重试',
-    USED: '该激活码已被使用',
-    FULL: '该激活码名额已满',
-    PAUSED: '该激活码暂不可用'
-  };
-  return errors[value] || '';
-}
-
-function createInviteCode(seed) {
-  // 与后端 ai_invite_code 单码配额模型对齐：个人仅 1 个邀请码，有总配额/已用/剩余。
-  // 此处为 mock 演示值（1 已用 / 5 配额），真实数据由 GET /invite/mine 返回。
-  const suffix = String(seed).slice(-4);
-  const quota = 5;
-  const usedCount = 1;
-  return {
-    code: `EGG-${suffix}-X`,
-    quota,
-    usedCount,
-    remaining: quota - usedCount,
-    status: 1
-  };
-}
-
-function bindPet(code, now) {
-  if (isBound()) {
-    return { ok: false, reason: 'BOUND', message: '当前版本一个账号只能绑定 1 只蛋宝宝，本次激活码未被消耗' };
-  }
-  const normalized = String(code || '').trim().toUpperCase();
-  if (!normalized) return { ok: false, reason: 'EMPTY', message: '请输入激活码' };
-  const error = mockCodeError(normalized);
-  if (error) return { ok: false, reason: normalized, message: error };
-
-  const createdAt = now || Date.now();
-  const prototype = normalized.includes('KOI') ? '锦鲤' : '玉兔';
-  const hatchAt = normalized === 'HATCH-NOW' ? createdAt : createdAt + 7 * DAY;
-  const id = `egg-${createdAt}`;
-  const pet = {
-    id,
-    ownerId: (getUser() && getUser().id) || '',
-    prototype,
-    name: '',
-    createdAt,
-    hatchAt,
-    progress: 0,
-    stage: 'waiting',
-    lastInteractionAt: createdAt,
-    tasks: {
-      nicknameDone: false,
-      cuddleDate: '',
-      wishDate: '',
-      lessonDate: '',
-      doodleDone: false
-    },
-    preferences: { wishes: [], lessons: [] },
-    shell: { color: '#EDE78E', colorName: '奶油白', pattern: '星星' },
-    dailyStatus: null,
-    collectionCards: [],
-    inviteCode: createInviteCode(createdAt),
-    messages: []
-  };
-  savePet(pet);
-  return { ok: true, pet };
-}
-
 function addProgress(pet, amount) {
   pet.progress = Math.min(100, pet.progress + amount);
   pet.stage = pet.progress > 0 ? 'hatching' : 'waiting';
@@ -611,7 +544,6 @@ module.exports = {
   setActivePet,
   getActivePetId,
   setActivePetId,
-  bindPet,
   updateNickname,
   completeCuddle,
   completeWish,

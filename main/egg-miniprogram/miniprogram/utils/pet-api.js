@@ -4,13 +4,7 @@ const { get, post, put } = require('./request');
 // mbti, personality, personalityBrief, todayMood, todayMoodDate, todayMoodSentence,
 // hatchStatus(EGG/HATCHED), hatchStartTime, expectedHatchTime, hatchedAt, acceleratedMinutes,
 // avatarUrl, prototype, gender, bloodType, createDate, companionDays（连续陪伴天数，用户级现算）
-// 邀请码入口已下线：保留 adoptPet(inviteCode) 仅为兼容 add-device 页（ticket 03 删除）；
-// 首页「免费领取」走 adoptFree()，请求体为空。
-function adoptPet(inviteCode) {
-  return post('/pet/adopt', { inviteCode });
-}
-
-// 首页「免费领取」：POST /pet/adopt 不带任何字段，服务端按 FREE 处理
+// ticket 03: 邀请码入口下线，删除 adoptPet(inviteCode)；首页「免费领取」走 adoptFree()，请求体为空。
 function adoptFree() {
   return post('/pet/adopt', {});
 }
@@ -58,7 +52,6 @@ function getDailyUserChatCount() {
 }
 
 module.exports = {
-  adoptPet,
   adoptFree,
   submitHatchAction,
   listHatchActions,

@@ -35,7 +35,6 @@ import xiaozhi.common.oss.OssService;
 import xiaozhi.common.service.impl.BaseServiceImpl;
 import xiaozhi.common.utils.SpringContextUtils;
 import xiaozhi.modules.agent.service.AgentService;
-import xiaozhi.modules.invite.service.InviteService;
 import xiaozhi.modules.security.service.SysUserTokenService;
 import xiaozhi.modules.sys.dao.SysUserDao;
 import xiaozhi.modules.sys.service.SysDictDataService;
@@ -58,8 +57,6 @@ class WechatServiceImplProfileTest {
     private SysUserTokenService sysUserTokenService;
     @Mock
     private AgentService agentService;
-    @Mock
-    private InviteService inviteService;
     @Mock
     private xiaozhi.common.redis.RedisUtils redisUtils;
     @Mock
@@ -84,7 +81,7 @@ class WechatServiceImplProfileTest {
     @BeforeEach
     void setUp() throws Exception {
         service = new WechatServiceImpl(sysUserDao, sysUserTokenService, agentService,
-                inviteService, redisUtils, ossService, wechatAccessTokenProvider, sysDictDataService);
+                redisUtils, ossService, wechatAccessTokenProvider, sysDictDataService);
         setField(BaseServiceImpl.class, service, "baseDao", wechatUserDao);
     }
 

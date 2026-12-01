@@ -181,6 +181,52 @@ class PetAdoptionModuleTest {
         assertThat(module.claimNfcEgg(7L, "锦鲤").replacedInvitePet()).isTrue();
     }
 
+    @Test
+    void createFreeEggWritesFreeSource() {
+        // 免费领取建蛋：source=FREE 承接「首页直接领取」入口（spec: 来源区分 FREE/INVITE_CODE/NFC/DEVICE_BIRTH）
+        PetEntity egg = module.createFreeEgg(7L, "锦鲤");
+        assertThat(egg.getSource()).isEqualTo("FREE");
+        assertThat(egg.getHatchStatus()).isEqualTo("EGG");
+        verify(dao).insert(egg);
+    }
+
+    @Test
+    void createFreeEggUsesSharedUserLock() {
+        // 与 NFC 领取共用同一用户锁（sys_user.id 行锁），保证跨渠道并发按用户串行化
+        module.createFreeEgg(7L, "玉兔");
+        verify(dao).lockAdoptionUser(7L);
+    }
+
+    @Test
+    void createFreeEggRejectsWhenActivePetExists() {
+        // 名额规则：账号当前存在任意未删除宠物即拒绝，与 FREE/NFC/DEVICE_BIRTH/INVITE_CODE 来源无关
+        when(dao.selectList(any())).thenReturn(List.of(pet("occupied", "NFC")));
+        assertThatThrownBy(() -> module.createFreeEgg(7L, "锦鲤")).isInstanceOf(RenException.class);
+        verify(dao, never()).insert(any(PetEntity.class));
+    }
+
+    @Test
+    void createFreeEggRejectsWhenFreePetExists() {
+        // 已有 FREE 宠物（重复点击/重试场景）：拒绝，避免叠加
+        when(dao.selectList(any())).thenReturn(List.of(pet("free", "FREE")));
+        assertThatThrownBy(() -> module.createFreeEgg(7L, "玉兔")).isInstanceOf(RenException.class);
+        verify(dao, never()).insert(any(PetEntity.class));
+    }
+
+    @Test
+    void createFreeEggRejectsNullUser() {
+        // 与 createInviteEgg 一致的入口校验：未登录用户由 USER_NOT_LOGIN 拦截
+        assertThatThrownBy(() -> module.createFreeEgg(null, "锦鲤")).isInstanceOf(RenException.class);
+        verify(dao, never()).insert(any(PetEntity.class));
+    }
+
+    @Test
+    void createFreeEggRejectsInvalidPrototype() {
+        // 免费领养原型由服务端随机分配，但 module 层仍校验入参合法性，防止上层绕过白名单
+        assertThatThrownBy(() -> module.createFreeEgg(7L, "龙")).isInstanceOf(RenException.class);
+        verify(dao, never()).insert(any(PetEntity.class));
+    }
+
     private PetEntity pet(String id, String source) {
         PetEntity result = new PetEntity();
         result.setId(id);

@@ -39,6 +39,11 @@ let inviteMineError = null;
 let inviteMineCalls = 0;
 let pendingInvite = null;
 let clearPendingCalls = 0;
+// 免费领取入口测试钩子：监控 POST /pet/adopt 调用与并发拦截
+let requestPostCalls = [];
+let requestPostResult = null;
+let requestPostError = null;
+let requestPostPromise = null;
 
 let stageValue = 'empty';
 let cuddleResult = { ok: true, alreadyDone: false };
@@ -205,6 +210,15 @@ const requestMock = {
     return requestGetResult === null ? (cachedPetsArg || (storedPet ? [storedPet] : [])) : requestGetResult;
   }
 };
+// 首页「免费领取」走 petApi.adoptFree()，这里把 POST 调用与并发拦截点暴露给测试
+const petApiMock = {
+  adoptFree: async () => {
+    requestPostCalls.push({ url: '/pet/adopt', body: {} });
+    if (requestPostPromise) return requestPostPromise;
+    if (requestPostError) throw requestPostError;
+    return requestPostResult;
+  }
+};
 const wechatApiMock = {
   bindPhone: async (phoneCode) => {
     bindPhoneCalls += 1;
@@ -366,6 +380,7 @@ Module._load = function (request, parent, isMain) {
     if (request === '../../utils/story-api') return storyApiMock;
     if (request === '../../utils/star-api') return starApiMock;
     if (request === '../../utils/daily-note-api') return dailyNoteApiMock;
+    if (request === '../../utils/pet-api') return petApiMock;
     if (request === '../../utils/pet-icons') return petIconsMock;
     if (request === '../../config/pre-hatch-assets') return preHatchAssetsMock;
   }
@@ -452,6 +467,10 @@ function resetScenario() {
   inviteMineCalls = 0;
   pendingInvite = null;
   clearPendingCalls = 0;
+  requestPostCalls = [];
+  requestPostResult = null;
+  requestPostError = null;
+  requestPostPromise = null;
   app.globalData = { authReady: null };
 
   stageValue = 'empty';
@@ -536,8 +555,9 @@ async function run() {
     'home must preserve the empty state after restoration completes');
   assert.ok(homeTemplate.includes('<block wx:if="{{authChecked && !petRestoreLoading}}">'),
     'home must keep all page content hidden while restoring the pet');
-  assert.ok(homeTemplate.includes('wx:if="{{hasPendingInvite}}"'),
-    'home should offer a dedicated CTA when a friend invitation is pending');
+  // ticket 02: 邀请码入口下线，空首页不再有「领取好友邀请」分支
+  assert.ok(!homeTemplate.includes('wx:if="{{hasPendingInvite}}"'),
+    'home must drop the dedicated friend-invite CTA branch');
   assert.ok(!homeTemplate.includes('open-type="share"'),
     'home should rely on the native top-right menu instead of inline share buttons');
   assert.ok(homeTemplate.includes('wx:if="{{petRestoreError}}"'),
@@ -808,18 +828,68 @@ async function run() {
   await flushPageTasks();
   assert.strictEqual(clearPendingCalls, 1, 'opening a personal invitation should clear the self-invite context');
 
+  // ===== ticket 02: 首页「免费领取」 =====
+  // 空首页点击「免费领取」直接 POST /pet/adopt（无请求体），成功后保存 PetVO 并刷新首页
   resetScenario();
   cachedSession = { userId: 42, hasPhone: true };
-  const boundPage = makePage();
-  boundPage.onAddDevice();
-  assert.strictEqual(navigatedTo, '/pages/add-device/add-device');
+  const freeAdoptPetVO = { id: 'pet-free-1', prototype: '玉兔', hatchStatus: 'EGG', source: 'FREE' };
+  requestPostResult = freeAdoptPetVO;
+  const freePage = makePage();
+  await freePage.onFreeAdopt();
+  assert.strictEqual(requestPostCalls.length, 1, 'free adopt hits the backend exactly once');
+  assert.strictEqual(requestPostCalls[0].url, '/pet/adopt', 'free adopt uses the existing adopt endpoint');
+  assert.deepStrictEqual(requestPostCalls[0].body, {}, 'free adopt submits an empty body (no inviteCode)');
+  assert.deepStrictEqual(savedPetVO, freeAdoptPetVO, 'free adopt saves the new pet to the local cache');
+  assert.strictEqual(navigatedTo, null, 'free adopt stays on home (no navigation to add-device)');
 
+  // 未绑定手机号：同样允许免费领取，领养入口不弹手机号授权
   resetScenario();
   cachedSession = { userId: 42, hasPhone: false };
-  const unboundPage = makePage();
-  unboundPage.onAddDevice();
-  assert.strictEqual(unboundPage.data.showPhoneAuthorization, false, 'adoption does not ask for a phone number');
-  assert.strictEqual(navigatedTo, '/pages/add-device/add-device', 'unbound users can enter invitation adoption');
+  requestPostResult = freeAdoptPetVO;
+  const unboundFreePage = makePage();
+  await unboundFreePage.onFreeAdopt();
+  assert.strictEqual(unboundFreePage.data.showPhoneAuthorization, false, 'free adopt does not ask for a phone number');
+  assert.strictEqual(requestPostCalls.length, 1, 'unbound users can free adopt');
+
+  // 重复点击拦截：请求进行中重复点击只发一次请求
+  resetScenario();
+  cachedSession = { userId: 42, hasPhone: true };
+  let resolveAdopt;
+  requestPostPromise = new Promise((resolve) => { resolveAdopt = resolve; });
+  const doubleTapPage = makePage();
+  const firstTap = doubleTapPage.onFreeAdopt();
+  const secondTap = doubleTapPage.onFreeAdopt();
+  await Promise.resolve();
+  assert.strictEqual(requestPostCalls.length, 1, 'second tap during in-flight request is suppressed');
+  resolveAdopt(freeAdoptPetVO);
+  await firstTap;
+  await secondTap;
+  assert.strictEqual(requestPostCalls.length, 1, 'no extra request is sent after resolution');
+
+  // 请求失败：允许重试，错误提示展示在 empty-state 上
+  resetScenario();
+  cachedSession = { userId: 42, hasPhone: true };
+  requestPostError = { userMessage: '网络异常，请稍后重试' };
+  const adoptFailPage = makePage();
+  await adoptFailPage.onFreeAdopt();
+  assert.strictEqual(requestPostCalls.length, 1, 'failing request hits backend once');
+  assert.strictEqual(savedPetVO, null, 'failing adopt does not save pet');
+  // 失败后允许重试：清掉错误后再次点击成功
+  requestPostError = null;
+  requestPostResult = freeAdoptPetVO;
+  await adoptFailPage.onFreeAdopt();
+  assert.strictEqual(requestPostCalls.length, 2, 'retry after failure hits the backend again');
+  assert.deepStrictEqual(savedPetVO, freeAdoptPetVO, 'retry saves the pet');
+
+  // 空首页 WXML 必须展示「免费领取」按钮并绑定 onFreeAdopt
+  assert.ok(homeTemplate.includes('bindtap="onFreeAdopt"'),
+    'home.wxml must bind onFreeAdopt for the empty-state free adoption CTA');
+  assert.ok(homeTemplate.includes('免费领取'),
+    'home.wxml must render the 「免费领取」 label on the empty state');
+  assert.ok(!homeTemplate.includes('bindtap="onAddDevice"'),
+    'home.wxml must no longer navigate to the invite-code add-device page from the empty state');
+  assert.ok(!homeTemplate.includes('领取好友邀请'),
+    'home.wxml must drop the invite-code CTA (ticket 03 removes invite entries entirely)');
 
   resetScenario();
   cachedSession = { userId: 42, hasPhone: false };

@@ -102,14 +102,10 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     private final CompanionDaysService companionDaysService;
     private final PetAdoptionModule adoptionModule;
 
-    @Value("${pet.quick-hatch.code:}")
-    private String quickHatchCode;
-
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 孵化基础时长 24 小时，与 PetAdoptionModule.HATCH_DURATION_MS 保持一致 */
     private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
-    private static final int HATCH_DURATION_MINUTES = 24 * 60; // 1440
 
     private static final String HATCH_STATUS_EGG = "EGG";
     private static final String HATCH_STATUS_HATCHED = "HATCHED";
@@ -337,26 +333,10 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PetVO adopt(Long userId, PetAdoptDTO dto) {
+        // 邀请码下线后，POST /pet/adopt 统一走免费领取：旧 inviteCode 字段不参与领取，
+        // 既不核销邀请码，也不触发演示快孵。免费名额与 NFC 渠道共用同一用户级串行化。
         String prototype = PROTOTYPES.get(ThreadLocalRandom.current().nextInt(PROTOTYPES.size()));
-        PetEntity pet = adoptionModule.createInviteEgg(userId, prototype);
-        Date now = pet.getHatchStartTime();
-
-        // 2. 核销邀请码(REQUIRES_NEW)。
-        //    无效/过期/无剩余码会抛异常 → 外层事务回滚 → 蛋回滚，不会产生孤儿蛋。
-        //    幂等：同一被邀请人对同一码重复消耗不重复扣减。
-        //    演示快速破壳码：跳过核销，直接将孵化进度设为100%。
-        String inviteCode = dto.getInviteCode() == null ? null : dto.getInviteCode().trim();
-        if (inviteCode != null && inviteCode.equalsIgnoreCase(quickHatchCode)) {
-            pet.setNickname("蛋宝宝");
-            pet.setExpectedHatchTime(now);
-            pet.setAcceleratedMinutes(HATCH_DURATION_MINUTES);
-            pet.setUpdater(userId);
-            petDao.updateById(pet);
-            log.info("演示快速破壳领养 userId={}, petId={}", userId, pet.getId());
-        } else if (inviteCode != null && !inviteCode.isBlank()) {
-            inviteService.consume(inviteCode, userId);
-        }
-
+        PetEntity pet = adoptionModule.createFreeEgg(userId, prototype);
         log.info("蛋领养成功 userId={}, petId={}, prototype={}", userId, pet.getId(), prototype);
         refreshTodayMood(pet);
         return toVO(pet);

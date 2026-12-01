@@ -3,6 +3,7 @@ const auth = require('../../utils/auth');
 const wechatApi = require('../../utils/wechat-api');
 const inviteApi = require('../../utils/invite-api');
 const shareInvite = require('../../utils/share-invite');
+const petApi = require('../../utils/pet-api');
 const incubationEnv = require('../../utils/incubation-environment');
 const envState = require('../../utils/environment-state');
 const doodleApi = require('../../utils/doodle-api');
@@ -1050,14 +1051,29 @@ Page({
     });
   },
 
-  onAddDevice() {
+  /**
+   * 首页「免费领取」：登录态有效即直接 POST /pet/adopt（无请求体）；
+   * 服务端随机分配原型并写入 source=FREE。请求进行中拦截重复点击；
+   * 手机号绑定统一放到破壳成功之后，本入口不弹授权。
+   */
+  async onFreeAdopt() {
+    if (this._freeAdoptInFlight) return;
     const session = auth.getSession();
-    // 领取及孵化先体验，手机号绑定统一放到破壳成功之后。
-    if (session && !auth.isExpired()) {
-      wx.navigateTo({ url: '/pages/add-device/add-device' });
+    if (!session || auth.isExpired()) {
+      wx.showToast({ title: '登录状态已失效，请重新进入', icon: 'none' });
       return;
     }
-    wx.showToast({ title: '登录状态已失效，请重新进入', icon: 'none' });
+    this._freeAdoptInFlight = true;
+    try {
+      const petVO = await petApi.adoptFree();
+      // 后端为唯一事实源：保存 PetVO 到本地缓存，并立刻重渲染进入孵化期
+      petStore.savePetFromVO(petVO);
+      await this.loadPetFromServer();
+    } catch (error) {
+      wx.showToast({ title: (error && error.userMessage) || '领取失败，请稍后重试', icon: 'none' });
+    } finally {
+      this._freeAdoptInFlight = false;
+    }
   },
 
   async onAuthorizePhone(event) {

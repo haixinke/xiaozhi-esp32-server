@@ -50,8 +50,8 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
 
     /** IP 参考图（按原型固定单图，与头像池是两套用途，见 CONTEXT.md「IP 参考图」） */
     private static final Map<String, String> IP_REFERENCE_IMAGE = Map.of(
-            PROTOTYPE_KOI, "https://oss.eggbabe.com/default-ip/fish/fish.png",
-            PROTOTYPE_RABBIT, "https://oss.eggbabe.com/default-ip/rabbit/rabbit.png");
+            PROTOTYPE_KOI, "https://oss.eggbabe.com/default-ip/fish/fish-icon.png",
+            PROTOTYPE_RABBIT, "https://oss.eggbabe.com/default-ip/rabbit/rabbit-icon.png");
 
     private static final String DEFAULT_OSS_PUBLIC_URL = "https://oss.eggbabe.com";
 

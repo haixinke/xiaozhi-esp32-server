@@ -88,7 +88,7 @@
 
 ### IP 参考图 (IP Reference Image)
 
-按宠物原型预置的形象图（锦鲤 `https://oss.eggbabe.com/default-ip/fish/fish.png`、玉兔 `https://oss.eggbabe.com/default-ip/rabbit/rabbit.png`），作为 AI 生图的形象一致性约束输入。与头像池（`default-avatar/`，每原型 22 张随机抽取）是两套用途：头像池用于领养时分配头像，IP 参考图是固定单图用于生图。
+按宠物原型预置的形象图（锦鲤 `https://oss.eggbabe.com/default-ip/fish/fish-icon.png`、玉兔 `https://oss.eggbabe.com/default-ip/rabbit/rabbit-icon.png`），作为 AI 生图的形象一致性约束输入。与头像池（`default-avatar/`，每原型 22 张随机抽取）是两套用途：头像池用于领养时分配头像，IP 参考图是固定单图用于生图。
 
 ### 写真文案 (Photo Caption)
 

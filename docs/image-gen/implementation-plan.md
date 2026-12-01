@@ -7,7 +7,7 @@
 | # | 决策点 | 结论 |
 |---|---|---|
 | Q1 | 功能入口 | 宠物主页（home）破壳后主场景加"AI 写真"入口，跳转独立生成页 |
-| Q2 | IP 参考图 | 按用户当前宠物原型自动选：锦鲤 `https://oss.eggbabe.com/default-ip/fish/fish.png`、玉兔 `https://oss.eggbabe.com/default-ip/rabbit/rabbit.png`，用户无感知 |
+| Q2 | IP 参考图 | 按用户当前宠物原型自动选：锦鲤 `https://oss.eggbabe.com/default-ip/fish/fish-icon.png`、玉兔 `https://oss.eggbabe.com/default-ip/rabbit/rabbit-icon.png`，用户无感知 |
 | Q3 | 文案 | 渲染进图片内；后端按原型随机抽取，用户不可编辑、不可自定义 |
 | Q4 | 结果去向 | 保存相册 + `onShareAppMessage` 小程序卡片分享（标题用抽中的文案） |
 | Q5 | 配额 | 每日 3 次，成功才计次；失败记日志防刷 |

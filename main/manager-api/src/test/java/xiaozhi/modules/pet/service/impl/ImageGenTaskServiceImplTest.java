@@ -144,7 +144,7 @@ class ImageGenTaskServiceImplTest {
         verify(taskDao).insert(captor.capture());
         ImageGenTaskEntity saved = captor.getValue();
         assertThat(saved.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
-        assertThat(saved.getIpImageUrl()).isEqualTo("https://oss.eggbabe.com/default-ip/fish/fish.png");
+        assertThat(saved.getIpImageUrl()).isEqualTo("https://oss.eggbabe.com/default-ip/fish/fish-icon.png");
         // 文案由 ImageGenExecutor 生成阶段经 LLM 动态产出（PhotoCaptionService），此处仅占位
         assertThat(saved.getCaption()).isEmpty();
         assertThat(saved.getPhotoTraceId()).isEqualTo("trace-photo-1");

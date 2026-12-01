@@ -211,7 +211,7 @@ class ImageGenExecutorTest {
         task.setPetId("pet-1");
         task.setStatus(status);
         task.setPhotoUrl("https://oss.eggbabe.com/ai-gen/1001/photo.jpg");
-        task.setIpImageUrl("https://oss.eggbabe.com/default-ip/fish/fish.png");
+        task.setIpImageUrl("https://oss.eggbabe.com/default-ip/fish/fish-icon.png");
         task.setCaption("好运连连");
         return task;
     }

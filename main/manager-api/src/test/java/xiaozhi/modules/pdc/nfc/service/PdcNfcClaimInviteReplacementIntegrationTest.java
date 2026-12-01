@@ -425,7 +425,8 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
         nfcTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         try {
             var invite = executor.submit(() -> inviteTx.execute(status -> {
-                PetEntity pet = adoptionModule.createInviteEgg(USER_ID, "锦鲤");
+                // 迁移完成后，历史邀请码宠物已转为 FREE；此处用 FREE 验证同样的替换语义
+                PetEntity pet = adoptionModule.createFreeEgg(USER_ID, "锦鲤");
                 inviteWritten.countDown();
                 await(nfcSnapshotReady);
                 return pet;

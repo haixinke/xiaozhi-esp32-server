@@ -72,27 +72,6 @@ class PetAdoptionModuleTest {
     }
 
     @Test
-    void inviteCannotCoexistWithActivePet() {
-        when(dao.selectList(any())).thenReturn(List.of(pet("owned", "NFC")));
-        assertThatThrownBy(() -> module.createInviteEgg(7L, "锦鲤")).isInstanceOf(RenException.class);
-        verify(dao, never()).insert(any(PetEntity.class));
-    }
-
-    @Test
-    void inviteUsesSharedLockAndPreservesSource() {
-        assertThat(module.createInviteEgg(7L, "玉兔").getSource()).isEqualTo("INVITE_CODE");
-        verify(dao).lockAdoptionUser(7L);
-    }
-
-    @Test
-    void unboundAccountCanClaimInviteEggBeforeExperiencingIncubation() {
-        PetEntity egg = module.createInviteEgg(7L, "玉兔");
-        assertThat(egg.getHatchStatus()).isEqualTo("EGG");
-        assertThat(egg.getSource()).isEqualTo("INVITE_CODE");
-        verify(dao).insert(egg);
-    }
-
-    @Test
     void eligibilityFailurePropagates() {
         when(dao.selectOne(any())).thenThrow(new IllegalStateException("unavailable"));
         assertThatThrownBy(() -> module.findOwnedNfcPet(7L, "锦鲤")).isInstanceOf(IllegalStateException.class);

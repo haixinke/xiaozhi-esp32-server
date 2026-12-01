@@ -54,17 +54,6 @@ public class PetAdoptionModule {
         return insertEgg(userId, prototype, "NFC");
     }
 
-    /** 邀请码领养限一只；手机号在破壳后要求，所有渠道继续共用用户锁。 */
-    @Transactional(rollbackFor = Exception.class)
-    public PetEntity createInviteEgg(Long userId, String prototype) {
-        validate(userId, prototype);
-        lockUser(userId);
-        if (!activeForUpdate(userId).isEmpty()) {
-            throw new RenException(ErrorCode.PET_ALREADY_EXISTS);
-        }
-        return insertEgg(userId, prototype, "INVITE_CODE");
-    }
-
     /** 免费领取限一只；与 NFC 共享同一用户级串行化和「任意未删除宠物占名额」语义。 */
     @Transactional(rollbackFor = Exception.class)
     public PetEntity createFreeEgg(Long userId, String prototype) {

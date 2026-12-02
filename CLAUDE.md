@@ -68,6 +68,7 @@ Python 服务端对所有 AI 流水线组件 (ASR、TTS、LLM、VAD、意图识�
 | 工具 | 用途 |
 |---|---|
 | `main/xiaozhi-server/venv/bin/python scripts/db-query.py "SELECT ..."` | 查开发库（Oceanbase）。密码从 `application-dev.yml` 读取，**禁止**在命令行 inline DB 密码。仅只读语句 (SELECT/SHOW/DESCRIBE/DESC/EXPLAIN)。本机未装 mysql 客户端。 |
+| `bash scripts/test-api.sh [TestClass]` | 跑 manager-api 测试。不传参=全模块；传类名（逗号分隔多类，或 `Class#method` 单方法）=单测。脚本已内置 `-DskipTests=false`（pom 默认跳过）和输出过滤，**优先于手写 `mvn test`**。 |
 
 ## Behavioral Guidelines (All Languages)
 

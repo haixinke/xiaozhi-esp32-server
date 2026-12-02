@@ -157,7 +157,17 @@ Before ANY commit:
 
 本项目在 `graphify-out/` 维护了代码知识图谱（用法由 PreToolUse hook 强制执行）。修改代码后运行 `graphify update .` 保持图谱最新（AST-only，无 API 成本）。
 
+**定位概念先查图**：要找出某个业务概念、字段、URL、常量属于哪个文件/类时，先 `graphify query "<概念>"` 拿到候选文件和行号，再按图读文件。比直接 `rg` 全文搜索通常省一半以上的工具调用。
+
 **提交规则**：graphify 产物（`graphify-out/` 下所有文件）单独提交，不与业务代码混合。业务提交前先 `git reset -q graphify-out`，业务提交后再单独提交图谱更新。
+
+## IDE diagnostics 判别规则
+
+`<new-diagnostics>` 通道会推送 IDE 实时诊断，其中相当比例是索引噪音而非真实代码问题。按下述规则判别，避免反复重新推理：
+
+- **Lombok 索引滞后**：Java 文件报 `method undefined` / `constructor undefined` / `blank final field not initialized`，且该类用了 `@Data` / `@Builder` / `@RequiredArgsConstructor` 等 Lombok 注解 → 是 IDE 未识别 Lombok 生成代码的索引滞后，**不是真实编译错误**。
+- **Worktree 噪音**：路径含 `.worktrees/`、`ws-`（如 `ws-impl-01-*`、`xiao-impl-03`）的文件报 `non-project file, only syntax errors are reported` → 是 IDE 未把这些 worktree 当项目加载，**永远对主会话不可执行**，直接忽略。
+- **行动前必须验证**：怀疑是索引噪音时，先跑 `cd main/manager-api && mvn -q compile` 或对应模块的编译命令确认。`mvn` 通过即为噪音；`mvn` 失败才按真实错误处理。不要凭诊断文本直接改代码。
 
 ## Agent skills
 

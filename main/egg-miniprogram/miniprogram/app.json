@@ -28,7 +28,11 @@
     "pages/webview/webview"
   ],
   "subPackages": [
-    { "root": "drawing", "pages": ["pages/draw/draw"] }
+    { "root": "drawing", "pages": ["pages/draw/draw"] },
+    {
+      "root": "pre-hatch",
+      "pages": ["pages/island/island", "pages/certificate/certificate"]
+    }
   ],
   "tabBar": {
     "custom": true,

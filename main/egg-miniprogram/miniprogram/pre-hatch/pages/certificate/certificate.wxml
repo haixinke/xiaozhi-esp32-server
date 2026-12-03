@@ -1,0 +1,35 @@
+<view class="page">
+  <view class="certificate-topbar" style="padding-top:{{topInset}}px;">
+    <view class="back-button {{completed ? 'hidden' : ''}}" bindtap="onBack" aria-role="button" aria-label="返回">
+      <view class="chevron chevron-back"></view>
+    </view>
+    <view class="page-title">认领书<text>{{completed ? '认领完成' : '长按盖印生效'}}</text></view>
+    <view class="topbar-spacer" />
+  </view>
+
+  <view wx:if="{{systemNoticeVisible}}" class="system-notice">{{systemNoticeText}}</view>
+
+  <scroll-view class="certificate-scroll" scroll-y style="top:{{topInset + 40}}px;" enhanced show-scrollbar="{{false}}">
+    <view class="certificate-content">
+      <view wx:if="{{completed}}" class="cert-success"><view>✨</view><text>恭喜！认领成功</text></view>
+
+      <view class="adoption-certificate">
+        <view class="cert-title">蛋宝宝认领书</view>
+        <view class="cert-line"><text class="cert-label">认领日期</text><text class="cert-value">{{date}}</text></view>
+        <view class="cert-line"><text class="cert-label">宠物种类</text><text class="cert-value">蛋宝宝</text></view>
+        <view id="sealZone" class="cert-seal-zone {{sealPressing ? 'pressing' : ''}} {{completed ? 'sealed' : ''}}" catchtouchstart="onSealStart" catchtouchmove="onSealMove" catchtouchend="onSealCancel" catchtouchcancel="onSealCancel" aria-label="长按两秒盖印">
+          <view class="seal-wax" /><text class="seal-mark">🐾</text>
+        </view>
+        <view class="cert-note">此认领书是你与蛋宝宝的第一份契约<text>我们都会记得这个时刻</text></view>
+      </view>
+
+      <view wx:if="{{completed}}" class="action-buttons">
+        <button class="secondary-button" loading="{{saving}}" disabled="{{saving}}" bindtap="onSaveImage"><text class="button-label">本地保存</text></button>
+        <button class="secondary-button" open-type="share"><text class="button-label">分享给好友</text></button>
+        <button class="primary-button home-button" bindtap="onGoHome"><text class="button-label">带 TA 回家</text></button>
+      </view>
+    </view>
+  </scroll-view>
+
+  <canvas type="2d" id="certificateCanvas" class="export-canvas" />
+</view>

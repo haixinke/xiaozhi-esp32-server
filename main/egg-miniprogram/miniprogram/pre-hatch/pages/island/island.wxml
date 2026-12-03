@@ -1,0 +1,41 @@
+<view class="page {{leaving ? 'leaving' : ''}}">
+  <view wx:if="{{systemNoticeVisible}}" class="system-notice">{{systemNoticeText}}</view>
+
+  <view class="island-scene">
+    <!-- 画板：按 1152×2048 等比缩放，蛋按比例坐标绝对定位 -->
+    <view class="island-artboard" style="{{artStyle}}">
+      <image class="island-background" src="{{assets.pond}}" mode="scaleToFill" />
+      <view wx:for="{{eggs}}" wx:key="id" wx:for-item="egg" class="egg-target {{holdingEgg === egg.id ? 'holding shake-' + shakeStage : ''}} {{respondingEgg === egg.id ? 'responding' : ''}}" style="left:{{egg.x * 100 - 12.5}}%;top:{{egg.y * 100 - 7.5}}%;">
+        <view wx:if="{{holdingEgg === egg.id || respondingEgg === egg.id}}" class="shell-body">
+          <image wx:if="{{holdingEgg === egg.id}}" class="egg-halo" src="{{egg.image}}" mode="aspectFit" style="top:{{egg.inset}}%;bottom:{{egg.inset}}%;left:{{egg.inset}}%;right:{{egg.inset}}%;width:{{100 - egg.inset * 2}}%;height:{{100 - egg.inset * 2}}%;opacity:{{holdProgress}};transform:scale({{1 + holdProgress * .22}});filter:blur({{2 + holdProgress * 9}}px) brightness(1.6) drop-shadow(0 0 8px {{egg.light}}) drop-shadow(0 0 16px {{egg.glow}});" />
+          <image class="egg-sprite" src="{{egg.image}}" mode="aspectFit" style="top:{{egg.inset}}%;left:{{egg.inset}}%;width:{{100 - egg.inset * 2}}%;height:{{100 - egg.inset * 2}}%;" />
+        </view>
+        <view wx:if="{{holdingEgg === egg.id}}" wx:for="{{stars}}" wx:key="x" wx:for-item="star" class="hold-star" style="left:{{star.x}}%;top:{{star.y}}%;background:{{star.color}};opacity:{{holdProgress > star.start ? (holdProgress - star.start) * 1.5 : 0}};transform:translate({{star.dx * holdProgress}}px,{{star.dy * holdProgress}}px) rotate({{holdProgress * 55}}deg);" />
+        <view wx:if="{{respondingEgg === egg.id}}" class="tap-aura" />
+      </view>
+    </view>
+
+    <!-- 云层 canvas 覆盖在蛋之上，手指擦除它才能看到蛋 -->
+    <canvas type="2d" id="cloudCanvas" class="cloud-canvas" catchtouchstart="onSceneTouchStart" catchtouchmove="onSceneTouchMove" catchtouchend="onSceneTouchEnd" catchtouchcancel="onSceneTouchCancel" aria-label="用手指局部擦除云朵，轻点蛋回应，长按选中" />
+
+    <view class="island-topbar" style="padding-top:{{topInset + 12}}px;">
+      <view class="back-button" bindtap="onBack" aria-role="button" aria-label="返回">
+        <view class="chevron chevron-back"></view>
+      </view>
+      <view class="island-title">快乐仙岛</view>
+      <button class="sound-toggle" bindtap="onToggleSound" aria-pressed="{{soundOn}}"><text>声音 {{soundOn ? '开' : '关'}}</text></button>
+    </view>
+
+    <view class="scene-copy">
+      <text class="scene-copy-title">有些相遇，藏在云后面</text>
+      <text class="scene-copy-subtitle">用手指涂抹，只拨开你触到的那一片云</text>
+    </view>
+
+    <view wx:if="{{phrase}}" class="phrase-bubble" aria-live="polite">{{phrase}}</view>
+    <view wx:if="{{holdingEgg >= 0 && holdProgress > .04}}" class="hold-note">继续按住，让这份相遇慢慢发生</view>
+    <view class="erase-cue" style="opacity:{{holdingEgg >= 0 && holdProgress > .04 ? 0 : cueOpacity}};">拨开云朵 · 轻点回应 · 长按选择</view>
+    <view class="light-transition" style="{{lightStyle}}" />
+  </view>
+
+  <view class="fade-overlay" />
+</view>

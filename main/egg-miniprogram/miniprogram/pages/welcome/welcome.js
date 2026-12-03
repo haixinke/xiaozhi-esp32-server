@@ -1,4 +1,5 @@
 const auth = require('../../utils/auth');
+const petApi = require('../../utils/pet-api');
 const { getPendingNfcClaimIntent } = require('../../utils/nfc-claim-intent');
 
 Page({
@@ -41,10 +42,25 @@ Page({
     return false;
   },
 
-  onEnterIsland() {
+  async onEnterIsland() {
     // 进入小岛前先恢复 NFC 领取
     if (this.navigateNfcClaim()) return;
+    if (this.entering) return;
+    this.entering = true;
     getApp().globalData.welcomeCompleted = true;
-    wx.switchTab({ url: '/pages/home/home' });
+    try {
+      const pets = await petApi.listPets();
+      if (Array.isArray(pets) && pets.length > 0) {
+        // 已有蛋宝宝：跳过认领仪式直接进孵化
+        wx.switchTab({ url: '/pages/home/home' });
+      } else {
+        wx.navigateTo({ url: '/pre-hatch/pages/island/island' });
+      }
+    } catch (_) {
+      // 列表拉取失败时回首页，空态仍提供领取入口
+      wx.switchTab({ url: '/pages/home/home' });
+    } finally {
+      this.entering = false;
+    }
   }
 });

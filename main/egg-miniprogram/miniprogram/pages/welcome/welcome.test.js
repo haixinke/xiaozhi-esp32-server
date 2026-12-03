@@ -12,10 +12,14 @@ let pageConfig;
 let ensureCalls = 0;
 let switchedTo = null;
 let redirectTo = null;
+let navigatedTo = null;
 let ensureSession = null;
 let cachedSession = null;
 let cachedExpired = false;
 let pendingIntent = null;
+let listPetsResult = [];
+let listPetsError = null;
+let listPetsCalls = 0;
 
 const authMock = {
   getSession: () => cachedSession,
@@ -24,6 +28,15 @@ const authMock = {
 
 const nfcIntentMock = {
   getPendingNfcClaimIntent: () => pendingIntent
+};
+
+// welcome 进入仙岛前会查一次宠物列表：有蛋进首页，无蛋进擦云选蛋分包
+const petApiMock = {
+  listPets: async () => {
+    listPetsCalls += 1;
+    if (listPetsError) throw listPetsError;
+    return listPetsResult;
+  }
 };
 
 const app = {
@@ -41,6 +54,7 @@ const app = {
 Module._load = function (request, parent, isMain) {
   if (parent && parent.filename === welcomePath) {
     if (request === '../../utils/auth') return authMock;
+    if (request === '../../utils/pet-api') return petApiMock;
     if (request === '../../utils/nfc-claim-intent') return nfcIntentMock;
     if (request === '../../utils/share-invite') {
       throw new Error('share-invite must not be required from welcome.js after ticket 03');
@@ -53,7 +67,8 @@ global.Page = (config) => { pageConfig = config; };
 global.getApp = () => app;
 global.wx = {
   switchTab({ url }) { switchedTo = url; },
-  redirectTo({ url }) { redirectTo = url; }
+  redirectTo({ url }) { redirectTo = url; },
+  navigateTo({ url }) { navigatedTo = url; }
 };
 
 function makePage() {
@@ -70,10 +85,14 @@ function resetScenario() {
   ensureCalls = 0;
   switchedTo = null;
   redirectTo = null;
+  navigatedTo = null;
   ensureSession = null;
   cachedSession = null;
   cachedExpired = false;
   pendingIntent = null;
+  listPetsResult = [];
+  listPetsError = null;
+  listPetsCalls = 0;
   app.globalData = { userId: null, hasPhone: null, welcomeCompleted: false };
 }
 
@@ -111,12 +130,29 @@ async function run() {
   assert.strictEqual(switchedTo, '/pages/home/home', 'user after silent login with phone enters home');
   assert.strictEqual(asyncPhonePage.data.ready, true, 'ready set to true for async login');
 
-  // 点击入口直接进入首页
+  // 点击入口：无蛋 → 进入擦云选蛋分包
   resetScenario();
   const entered = makePage();
-  entered.onEnterIsland();
-  assert.strictEqual(switchedTo, '/pages/home/home', 'entry button enters home');
+  await entered.onEnterIsland();
+  assert.strictEqual(navigatedTo, '/pre-hatch/pages/island/island', 'entry without pet enters the island flow');
+  assert.strictEqual(switchedTo, null, 'entry without pet does not switchTab to home');
+  assert.strictEqual(listPetsCalls, 1, 'entry queries the pet list once');
   assert.strictEqual(app.globalData.welcomeCompleted, true, 'entry button marks welcome as completed');
+
+  // 点击入口：已有蛋宝宝 → 跳过认领仪式进首页
+  resetScenario();
+  listPetsResult = [{ id: 'pet-1' }];
+  const enteredWithPet = makePage();
+  await enteredWithPet.onEnterIsland();
+  assert.strictEqual(switchedTo, '/pages/home/home', 'entry with an existing pet goes straight home');
+  assert.strictEqual(navigatedTo, null, 'existing pet skips the island flow');
+
+  // 点击入口：列表拉取失败 → 兜底回首页（空态仍有入口）
+  resetScenario();
+  listPetsError = new Error('network');
+  const enteredOnError = makePage();
+  await enteredOnError.onEnterIsland();
+  assert.strictEqual(switchedTo, '/pages/home/home', 'failed list request falls back to home');
 
   // NFC意图 + 已绑定手机号（同步路径）→ 跳转领取页
   resetScenario();
@@ -161,9 +197,10 @@ async function run() {
   resetScenario();
   pendingIntent = { type: 'NFC_CLAIM', claimRef: 'ABCDEFGHIJ1234567890_-' };
   const nfcEnterPage = makePage();
-  nfcEnterPage.onEnterIsland();
+  await nfcEnterPage.onEnterIsland();
   assert.strictEqual(redirectTo, '/pages/nfc-claim/nfc-claim', 'entry button with NFC intent enters claim page');
   assert.strictEqual(switchedTo, null, 'entry button with NFC intent does not switchTab');
+  assert.strictEqual(listPetsCalls, 0, 'NFC intent short-circuits before querying pets');
   assert.strictEqual(app.globalData.welcomeCompleted, true, 'entry button with NFC intent marks welcome completed');
 
   // 无NFC意图 + 已绑定手机号 → 正常跳转首页

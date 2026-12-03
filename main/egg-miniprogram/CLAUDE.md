@@ -48,7 +48,7 @@ main/egg-miniprogram/
 |---|---|
 | 微信登录 | `app.js` → `wx.login` → `POST /wechat/login` |
 | 手机号绑定 | `pages/home` 破壳动画结束且服务端成功后 → `POST /wechat/bindPhone`（账号级后续功能门槛） |
-| 领养 | `pages/home`「免费领取」→ `POST /pet/adopt`（无请求体，服务端按 FREE 处理）；NFC 触碰 → `pages/nfc-claim` → 预览/确认接口 |
+| 领养（免费） | `pages/welcome`「进入快乐仙岛」或 `pages/home` 空态 → 分包 `pre-hatch/pages/island`（擦云选蛋）→ `pre-hatch/pages/certificate`（长按盖印时 `POST /pet/adopt`，无请求体，服务端按 FREE 随机原型）；NFC 触碰 → `pages/nfc-claim` → 预览/确认接口 |
 | 孵化修炼 | `pages/home` 等 → `POST /pet/{id}/hatch-action` |
 | 破壳 | `pet-store.createCollectionCard()` → `POST /pet/{id}/hatch`，与破壳动画共同结束后刷新首页 |
 | 每日心情 | `GET /pet/list` 懒生成 `todayMood`，无值时前端本地 fallback |
@@ -161,6 +161,7 @@ find main/egg-miniprogram -type f -name '*.json' -print0 | xargs -0 -n1 jq empty
 - 昵称限制：最多 10 个字符（5 汉字），含敏感词拦截。
 - **不入库 / 不落日志**：AppSecret、token、openid、unionid、`wx.login` code 等。
 - **WXML 数据绑定禁止使用 `prototype` 作为字段名**：`prototype` 是 JS 原型链保留属性，WXML 引擎会沿原型链命中 `Object.prototype` 而非自身属性，导致渲染空白。改用 `petType` 等别名。
+- **认领仪式在 `pre-hatch` 分包**：擦云选蛋与认领书页面及 648KB 资源都在该分包，避免主包超过 2MB 上限。选中蛋不落库、不持久化（纯仪式），昵称仍走孵化期现有流程，`POST /pet/adopt` 只在认领书长按盖印成功时调用一次。
 
 ## 相关文档
 

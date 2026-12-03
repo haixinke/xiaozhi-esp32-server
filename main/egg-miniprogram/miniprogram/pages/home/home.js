@@ -1,7 +1,6 @@
 const petStore = require('../../utils/pet-store');
 const auth = require('../../utils/auth');
 const wechatApi = require('../../utils/wechat-api');
-const petApi = require('../../utils/pet-api');
 const incubationEnv = require('../../utils/incubation-environment');
 const envState = require('../../utils/environment-state');
 const doodleApi = require('../../utils/doodle-api');
@@ -125,6 +124,8 @@ Page({
     showPhoneAuthorization: false,
     authorizingPhone: false,
     petRestoreError: '',
+    // 空态「进入快乐仙岛」跳转中：分包首次加载给按钮 loading 反馈
+    enteringIsland: false,
     // 破壳前场景渲染数据
     environment: null,
     eggArtUrl: '',
@@ -1014,28 +1015,26 @@ Page({
   },
 
   /**
-   * 首页「免费领取」：登录态有效即直接 POST /pet/adopt（无请求体）；
-   * 服务端随机分配原型并写入 source=FREE。请求进行中拦截重复点击；
-   * 手机号绑定统一放到破壳成功之后，本入口不弹授权。
+   * 首页空态入口「进入快乐仙岛」：领养仪式已迁到 pre-hatch 分包（擦云选蛋 → 认领书），
+   * 这里只负责跳转，不再原地调 POST /pet/adopt。空态保留为兜底入口（QQ30）。
    */
-  async onFreeAdopt() {
-    if (this._freeAdoptInFlight) return;
+  onEnterIsland() {
+    if (this._enteringIsland) return;
     const session = auth.getSession();
     if (!session || auth.isExpired()) {
       wx.showToast({ title: '登录状态已失效，请重新进入', icon: 'none' });
       return;
     }
-    this._freeAdoptInFlight = true;
-    try {
-      const petVO = await petApi.adoptFree();
-      // 后端为唯一事实源：保存 PetVO 到本地缓存，并立刻重渲染进入孵化期
-      petStore.savePetFromVO(petVO);
-      await this.loadPetFromServer();
-    } catch (error) {
-      wx.showToast({ title: (error && error.userMessage) || '领取失败，请稍后重试', icon: 'none' });
-    } finally {
-      this._freeAdoptInFlight = false;
-    }
+    this._enteringIsland = true;
+    // 分包首次加载可能较慢，先在按钮上给出反馈（Q28）
+    this.setData({ enteringIsland: true });
+    wx.navigateTo({
+      url: '/pre-hatch/pages/island/island',
+      complete: () => {
+        this._enteringIsland = false;
+        this.setData({ enteringIsland: false });
+      }
+    });
   },
 
   async onAuthorizePhone(event) {

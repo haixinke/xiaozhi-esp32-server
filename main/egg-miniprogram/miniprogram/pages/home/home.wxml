@@ -15,8 +15,8 @@
       <view wx:elif="{{!pet}}" class="empty-state">
         <view class="empty-orbit"><view class="empty-egg"></view></view>
         <text class="empty-title">领取我的蛋宝宝</text>
-        <text class="empty-desc">点击即可免费领养一颗蛋，开始一段只属于你们的孵化旅程。</text>
-        <button class="primary-button" bindtap="onFreeAdopt">免费领取</button>
+        <text class="empty-desc">进入快乐仙岛，拨开云朵选一颗属于你的蛋，开始孵化旅程。</text>
+        <button class="primary-button" loading="{{enteringIsland}}" disabled="{{enteringIsland}}" bindtap="onEnterIsland">进入快乐仙岛</button>
         <text class="empty-note">免费领取限 1 只，NFC 可多张共存</text>
       </view>
 

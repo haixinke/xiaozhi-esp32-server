@@ -57,10 +57,12 @@
 用户首次进入或当前没有蛋时触发：
 
 ```
-pages/home/home（无蛋空态）
-  └── 点击「免费领取」
-        └── POST /pet/adopt（无请求体）
-              └── 成功后刷新 pages/home/home 进入孵化
+pages/welcome/welcome（「进入快乐仙岛」）或 pages/home/home（无蛋空态）
+  └── 无蛋 → 分包 pre-hatch/pages/island/island（擦云选蛋）
+        └── 长按选中一颗蛋 → pre-hatch/pages/certificate/certificate（认领书）
+              └── 长按盖印 → POST /pet/adopt（无请求体）
+                    └── 成功后「带 TA 回家」回到 pages/home/home 进入孵化
+  └── 已有蛋 → 直接进 pages/home/home
 ```
 
 也可通过 NFC 触碰实体蛋进入 `pages/nfc-claim/nfc-claim` 领取。
@@ -151,7 +153,7 @@ pages/my/my
 
 | 页面 | 校验条件 | 不满足时的行为 |
 | --- | --- | --- |
-| `pages/home/home` | 当前是否有蛋 | 无蛋时显示空态，提供「免费领取」入口 |
+| `pages/home/home` | 当前是否有蛋 | 无蛋时显示空态，提供「进入快乐仙岛」入口 |
 | `pages/hatch-guide/hatch-guide` | 当前是否有 pet | 无 pet 时 `switchTab` 回 `home` |
 | `pages/chat/chat` | 是否已破壳 | 未破壳则 `navigateBack` |
 | `pages/pet-detail/pet-detail` | 是否已破壳 | 未破壳则 `navigateBack` |
@@ -163,7 +165,7 @@ pages/my/my
 
 - **入口永远走 `welcome`**，但老用户会秒切到 `home`。
 - **只有两个老家**：`home`（蛋宝宝）和 `my`（我的）。
-- **没蛋先领蛋**：`home` → 点击「免费领取」按钮 → 成功后回到 `home` 进入孵化。
+- **没蛋先领蛋**：`welcome`/`home` 空态 → 「进入快乐仙岛」→ `pre-hatch` 擦云选蛋 → 认领书盖印 → 回 `home` 进入孵化。
 - **孵化做任务**：`home` → `hatch-guide` → `nickname / wish / lesson / doodle` → 返回 `hatch-guide`。
 - **能破壳就破壳**：`home` → `hatch` → `collection-card?new=1`。
 - **破壳后聊天/看档案**：`home` → `chat` / `pet-detail`。

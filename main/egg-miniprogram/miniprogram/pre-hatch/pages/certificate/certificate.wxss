@@ -1,0 +1,51 @@
+page { height: 100%; background: #FAFAF8; color: #002900; }
+.page { position: relative; width: 100%; height: 100vh; height: 100svh; overflow: hidden; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+button { box-sizing: border-box; margin: 0; font-family: inherit; }
+button::after { border: none; }
+/* 小程序原生 button 有自带内边距与行高，重置后由 .button-label 统一居中 */
+button .button-label { line-height: inherit; transform: none; text-align: inherit; }
+.system-notice { position: fixed; z-index: 120; top: calc(112rpx + env(safe-area-inset-top)); left: 48rpx; right: 48rpx; padding: 20rpx 28rpx; border-radius: 20rpx; background: rgba(0,41,0,.82); color: #FAFAF8; font-size: 24rpx; text-align: center; pointer-events: none; }
+.certificate-topbar { position: absolute; z-index: 32; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding-left: 32rpx; padding-right: 32rpx; gap: 16rpx; border-bottom: 2rpx solid rgba(0,41,0,.08); background: rgba(250,250,248,.98); }
+.back-button { width: 64rpx; height: 64rpx; display: flex; align-items: center; justify-content: center; opacity: .7; }
+.back-button.hidden { visibility: hidden; }
+.chevron { width: 18rpx; height: 18rpx; border-top: 4rpx solid #002900; border-right: 4rpx solid #002900; }
+.chevron-back { transform: rotate(-135deg); margin-left: 6rpx; }
+.page-title { flex: 1; text-align: center; font-size: 30rpx; font-weight: 600; padding-bottom: 10rpx; }
+.page-title text { display: block; font-size: 24rpx; color: #5C5C5C; font-weight: 400; }
+.topbar-spacer { width: 64rpx; }
+.certificate-scroll { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; }
+.certificate-content { padding: 48rpx 40rpx max(48rpx,env(safe-area-inset-bottom)); }
+.cert-success { text-align: center; margin-bottom: 24rpx; animation: phrase-appear 400ms ease-out; }
+.cert-success view { font-size: 56rpx; margin-bottom: 16rpx; }
+.cert-success text { font-size: 36rpx; font-weight: 600; }
+.adoption-certificate { border: 2rpx solid #DFC69A; border-radius: 36rpx 40rpx 44rpx 32rpx; background: linear-gradient(120deg,#FFF4D9,#F5E4C0); padding: 72rpx 48rpx 60rpx; position: relative; margin: 32rpx 0; color: #654C35; box-shadow: inset 0 4rpx 4rpx rgba(255,255,255,.85),inset 0 -10rpx 16rpx rgba(184,143,81,.1),0 10rpx 0 #DECA9F,0 24rpx 44rpx rgba(96,70,35,.12); }
+.adoption-certificate::before { content: ''; position: absolute; inset: 24rpx; border: 2rpx solid rgba(184,148,96,.25); border-radius: 22rpx 26rpx 30rpx 20rpx; pointer-events: none; }
+.cert-title { text-align: center; font-size: 42rpx; font-weight: 600; letter-spacing: 3.2rpx; margin-bottom: 56rpx; }
+.cert-line { display: flex; align-items: center; justify-content: space-between; margin-bottom: 36rpx; font-size: 26rpx; }
+.cert-label { color: #846B50; font-weight: 600; }
+.cert-value { flex: 1; min-width: 0; text-align: right; font-weight: 600; border-bottom: 2rpx solid rgba(160,127,84,.22); margin-left: 24rpx; padding-bottom: 4rpx; overflow-wrap: anywhere; }
+.cert-seal-zone { position: relative; margin: 48rpx auto 60rpx; width: 168rpx; height: 168rpx; border-radius: 50%; border: 4rpx dashed #B49378; background: rgba(255,250,231,.45); display: flex; align-items: center; justify-content: center; font-size: 72rpx; z-index: 1; }
+.cert-seal-zone::before { content: '长按盖印'; position: absolute; font-size: 16rpx; color: #5C5C5C; width: 100rpx; text-align: center; bottom: -44rpx; white-space: nowrap; opacity: .6; }
+.cert-seal-zone::after { content: ''; position: absolute; inset: -14rpx; border: 4rpx solid #923039; border-radius: 50%; opacity: 0; pointer-events: none; }
+.seal-wax { position: absolute; inset: -4rpx; border-radius: 46% 54% 49% 51% / 52% 47% 53% 48%; background: radial-gradient(ellipse at 29% 19%,rgba(255,195,166,.5),transparent 38%),linear-gradient(145deg,#AD4543,#8D292F 48%,#621A24); box-shadow: inset 4rpx 6rpx 8rpx rgba(255,194,160,.45),inset -6rpx -8rpx 10rpx rgba(62,9,20,.5),0 8rpx 14rpx rgba(87,24,27,.2); transform: scale(0); pointer-events: none; }
+.seal-wax::after { content: ''; position: absolute; inset: 18rpx; border: 4rpx solid rgba(82,16,28,.42); border-radius: 50%; box-shadow: 0 2rpx 2rpx rgba(255,190,154,.4),inset 0 2rpx 4rpx rgba(65,10,23,.25); }
+.seal-mark { position: relative; z-index: 1; filter: grayscale(1); opacity: .45; pointer-events: none; }
+.pressing .seal-wax { animation: wax-fill 2000ms linear forwards; }
+@keyframes wax-fill { from { transform: scale(0); } to { transform: scale(1); } }
+.pressing .seal-mark, .sealed .seal-mark { filter: grayscale(1) brightness(.42) sepia(1) saturate(2); opacity: .85; text-shadow: 0 2rpx 2rpx rgba(255,183,149,.5); }
+.cert-seal-zone.pressing { border-style: solid; border-color: rgba(146,48,57,.35); animation: seal-breathe 700ms ease-in-out infinite; }
+.pressing::after { animation: seal-ripple 1000ms ease-out infinite; }
+@keyframes seal-breathe { 0%,100% { transform: scale(.97); } 50% { transform: scale(1.04); } }
+@keyframes seal-ripple { 0% { transform: scale(.92); opacity: .65; } 100% { transform: scale(1.32); opacity: 0; } }
+.cert-seal-zone.sealed { border-color: transparent; background: transparent; }
+.sealed .seal-wax { transform: scale(1); }
+.sealed::before { opacity: 0; }
+.cert-note { text-align: center; font-size: 22rpx; color: #846B50; margin-top: 24rpx; line-height: 1.6; }
+.cert-note text { display: block; }
+.action-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 24rpx; margin-top: 24rpx; animation: phrase-appear 500ms ease-out; }
+.secondary-button { width: 100%; height: 88rpx; padding: 0; border: 3rpx solid #002900; border-radius: 999rpx; background: transparent; color: #002900; font-weight: 600; font-size: 26rpx; line-height: 82rpx; text-align: center; }
+.primary-button { height: 96rpx; width: 100%; padding: 0; border: 0; border-radius: 999rpx; background: #002900; color: white; font-weight: 600; font-size: 28rpx; line-height: 96rpx; text-align: center; }
+.home-button { grid-column: 1 / -1; margin-top: 24rpx; }
+.export-canvas { position: absolute; left: -2000px; top: 0; width: 750px; height: 1040px; pointer-events: none; }
+@keyframes phrase-appear { from { opacity: 0; transform: translateY(-16rpx); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .cert-success, .action-buttons, .cert-seal-zone, .cert-seal-zone::after { animation: none !important; } }

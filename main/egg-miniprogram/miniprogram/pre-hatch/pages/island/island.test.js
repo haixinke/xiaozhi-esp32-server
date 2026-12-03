@@ -1,16 +1,6 @@
 const assert = require('assert');
-const Module = require('module');
+const { createPageHarness } = require('../../../../scripts/page-harness');
 
-const originalLoad = Module._load;
-const originalPage = global.Page;
-const originalWx = global.wx;
-const originalSetTimeout = global.setTimeout;
-const originalClearTimeout = global.clearTimeout;
-
-let pageConfig;
-let navigatedTo = null;
-let timeoutCallbacks = [];
-let timeoutId = 1;
 let audioPlays = 0;
 let audioDestroyed = 0;
 
@@ -43,62 +33,30 @@ function makeCanvas() {
 
 const cloudCanvas = makeCanvas();
 
-Module._load = function (request, parent, isMain) {
-  return originalLoad.call(this, request, parent, isMain);
-};
-
-global.Page = (config) => { pageConfig = config; };
-global.wx = {
-  getWindowInfo() { return { windowWidth: 375, windowHeight: 812, pixelRatio: 2, statusBarHeight: 44 }; },
-  createSelectorQuery() {
-    return {
-      in() { return this; },
-      select() { return this; },
-      fields() { return this; },
-      exec(callback) { callback([{ node: cloudCanvas, width: 375, height: 812 }]); }
-    };
+const harness = createPageHarness({
+  wx: {
+    getWindowInfo() { return { windowWidth: 375, windowHeight: 812, pixelRatio: 2, statusBarHeight: 44 }; },
+    createSelectorQuery() {
+      return {
+        in() { return this; },
+        select() { return this; },
+        fields() { return this; },
+        exec(callback) { callback([{ node: cloudCanvas, width: 375, height: 812 }]); }
+      };
+    },
+    createInnerAudioContext() {
+      return { play() { audioPlays += 1; }, stop() {}, destroy() { audioDestroyed += 1; } };
+    },
   },
-  createInnerAudioContext() {
-    return { play() { audioPlays += 1; }, stop() {}, destroy() { audioDestroyed += 1; } };
-  },
-  navigateTo({ url }) { navigatedTo = url; },
-  redirectTo({ url }) { navigatedTo = url; },
-  navigateBack() {},
-  switchTab() {}
-};
-// 用可控的定时器队列：eggTick 与跳转过渡都依赖它
-global.setTimeout = (callback, delay) => {
-  timeoutCallbacks.push({ callback, delay, id: timeoutId });
-  return timeoutId++;
-};
-global.clearTimeout = (id) => { timeoutCallbacks = timeoutCallbacks.filter(item => item.id !== id); };
-
-function flushTimers() {
-  const pending = timeoutCallbacks.slice();
-  timeoutCallbacks = [];
-  pending.forEach(item => item.callback());
-}
-
-function makePage() {
-  return {
-    ...pageConfig,
-    data: { ...pageConfig.data },
-    setData(changes, callback) {
-      this.data = { ...this.data, ...changes };
-      if (callback) callback();
-    }
-  };
-}
+  fakeTimers: true,
+});
 
 function touch(x, y, id = 1) {
   return { touches: [{ x, y, identifier: id }] };
 }
 
 try {
-  require('./island');
-  assert.ok(pageConfig, 'island page should be registered');
-
-  const page = makePage();
+  const page = harness.loadPage(require.resolve('./island'));
   page.onLoad();
   assert.ok(page.data.artStyle.includes('width:'), 'onLoad computes the artboard style from window size');
   assert.strictEqual(page.data.eggs.length, 6, 'six eggs are configured');
@@ -130,9 +88,8 @@ try {
   assert.strictEqual(audioPlays, 1, 'sound-on plays the response audio');
 
   // 长按进度：推进定时器直到进度满，随后跳转认领书
-  timeoutCallbacks = [];
   page.data.soundOn = false;
-  const holdPage = makePage();
+  const holdPage = harness.makePage();
   holdPage.onLoad();
   holdPage.onReady();
   holdPage.cloudIsClear = () => true;
@@ -142,9 +99,11 @@ try {
   holdPage.hold.start = Date.now() - 6000;
   holdPage.eggTick();
   assert.strictEqual(holdPage.data.holdProgress, 1, 'holding for the full duration completes selection');
-  flushTimers(); // light 过渡
-  flushTimers(); // fade 后跳转
-  assert.strictEqual(navigatedTo, '/pre-hatch/pages/certificate/certificate', 'selection navigates to the certificate page');
+  harness.flushTimers(); // light 过渡
+  harness.flushTimers(); // fade 后跳转
+  const nav = harness.calls.find((c) => c.type === 'navigateTo' || c.type === 'redirectTo');
+  assert.ok(nav, 'selection triggers navigation');
+  assert.strictEqual(nav.url, '/pre-hatch/pages/certificate/certificate', 'selection navigates to the certificate page');
 
   // 清理：onUnload 销毁音频上下文
   page.onUnload();
@@ -152,9 +111,5 @@ try {
 
   console.log('island.test.js: ALL PASS');
 } finally {
-  Module._load = originalLoad;
-  global.Page = originalPage;
-  global.wx = originalWx;
-  global.setTimeout = originalSetTimeout;
-  global.clearTimeout = originalClearTimeout;
+  harness.restore();
 }

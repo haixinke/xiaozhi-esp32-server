@@ -11,7 +11,12 @@
 
   <scroll-view class="certificate-scroll" scroll-y style="top:{{topInset + 40}}px;" enhanced show-scrollbar="{{false}}">
     <view class="certificate-content">
-      <view wx:if="{{completed}}" class="cert-success"><view>✨</view><text>恭喜！认领成功</text></view>
+      <view wx:if="{{completed}}" class="cert-success">
+        <view class="cert-success-badge" aria-hidden="true">
+          <view class="cert-success-egg"></view>
+        </view>
+        <text>恭喜！认领成功</text>
+      </view>
 
       <view class="adoption-certificate">
         <view class="cert-title">蛋宝宝认领书</view>

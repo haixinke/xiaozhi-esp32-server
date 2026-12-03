@@ -1,0 +1,10 @@
+{
+  "name": "egg-miniprogram",
+  "version": "0.0.1",
+  "private": true,
+  "description": "蛋宝宝微信小程序",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test --test-timeout=30000 'miniprogram/**/*.test.js' 'scripts/*.test.js'"
+  }
+}

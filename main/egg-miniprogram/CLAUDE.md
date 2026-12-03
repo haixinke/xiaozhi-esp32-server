@@ -126,14 +126,11 @@ main/egg-miniprogram/
 ## 开发与校验命令
 
 ```bash
-# 宠物一致性测试：真实页面与真实缓存组合
-node main/egg-miniprogram/scripts/pet-consistency.test.js
-node main/egg-miniprogram/miniprogram/utils/pet-roster.test.js
-node main/egg-miniprogram/miniprogram/pages/hatch-guide/hatch-guide.test.js
+# 全部单元测试（node:test runner，覆盖 miniprogram/**/*.test.js 与 scripts/*.test.js）
+cd main/egg-miniprogram && npm test
 
-# 听你说会话与页面生命周期
-node main/egg-miniprogram/miniprogram/utils/listen-session.test.js
-node main/egg-miniprogram/miniprogram/pages/listen/listen.test.js
+# 单个测试文件（调试用）
+node main/egg-miniprogram/miniprogram/utils/pet-roster.test.js
 
 # 工程完整性校验
 node main/egg-miniprogram/scripts/verify-project.js

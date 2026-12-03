@@ -165,6 +165,7 @@ main/xiaozhi-server/oceanbase/data/
 main/manager-web/node_modules
 main/manager-mobile/node_modules
 main/demo-web/node_modules
+main/egg-miniprogram/node_modules/
 .config.yaml
 .secrets.yaml
 .private_config.yaml

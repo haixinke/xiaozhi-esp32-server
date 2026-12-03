@@ -187,7 +187,7 @@ Component({
       try {
         const system = wx.getSystemSetting ? wx.getSystemSetting() : {};
         return system.reducedMotion || system.enableReduceMotion ? 20 : PAGE_TRANSITION_MS;
-      } catch (error) {
+      } catch (_error) {
         return PAGE_TRANSITION_MS;
       }
     },

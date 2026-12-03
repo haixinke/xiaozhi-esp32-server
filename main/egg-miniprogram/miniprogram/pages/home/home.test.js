@@ -37,7 +37,7 @@ let storedPet = null;
 let stageValue = 'empty';
 let cuddleResult = { ok: true, alreadyDone: false };
 let createCollectionCardResult = { ok: true };
-let lastCuddleCall = null;
+let _lastCuddleCall = null;
 let lastRecordTouchCall = null;
 let resolveForPetCalls = [];
 let nextEnvironmentBoundaryMs = 3600000;
@@ -53,15 +53,15 @@ let uploadDoodleResult = '';
 let uploadDoodleError = null;
 let uploadDoodleCalls = 0;
 let saveDoodleCalls = 0;
-let lastSaveDoodleArtUrl = null;
+let _lastSaveDoodleArtUrl = null;
 let saveDoodleResult = { ok: true, alreadyDone: false };
 let updateNicknameCalls = 0;
 let lastNicknameValue = null;
 let updateNicknameResult = { ok: true, alreadyDone: false, pet: null };
 let getLatestDoodleArtUrlCalls = 0;
 let saveDoodleShellCalls = 0;
-let lastSaveDoodleShellPetId = null;
-let lastSaveDoodleShellOperations = null;
+let _lastSaveDoodleShellPetId = null;
+let _lastSaveDoodleShellOperations = null;
 let getDoodleShellResult = null;
 let getDoodleShellCalls = 0;
 let storyStateResult = null;
@@ -75,7 +75,7 @@ let storyStateError = null;
 let getStoryStateCalls = 0;
 let lastStoryStatePetId = null;
 let cachedPetsArg = null;
-let setActivePetCalls = 0;
+let _setActivePetCalls = 0;
 let lastActivePet = null;
 let petRefreshRevision = 0;
 let petSelectionRevision = 0;
@@ -125,7 +125,7 @@ const petStoreMock = {
     return pet ? petStoreMock.setActivePet(pet) : null;
   },
   setActivePet: (pet) => {
-    setActivePetCalls += 1;
+    _setActivePetCalls += 1;
     lastActivePet = pet;
     storedPet = pet;
     return pet;
@@ -145,19 +145,19 @@ const petStoreMock = {
   getDailyStatus: () => null,
   recordTouch: () => { lastRecordTouchCall = Date.now(); },
   completeCuddle: async () => {
-    lastCuddleCall = Date.now();
+    _lastCuddleCall = Date.now();
     return cuddleResult;
   },
   createCollectionCard: async () => createCollectionCardResult,
   saveDoodle: async (artUrl) => {
     saveDoodleCalls += 1;
-    lastSaveDoodleArtUrl = artUrl;
+    _lastSaveDoodleArtUrl = artUrl;
     return saveDoodleResult;
   },
   saveDoodleShell: (petId, operations) => {
     saveDoodleShellCalls += 1;
-    lastSaveDoodleShellPetId = petId;
-    lastSaveDoodleShellOperations = operations;
+    _lastSaveDoodleShellPetId = petId;
+    _lastSaveDoodleShellOperations = operations;
   },
   getDoodleShell: () => {
     getDoodleShellCalls += 1;
@@ -441,7 +441,7 @@ function resetScenario() {
   stageValue = 'empty';
   cuddleResult = { ok: true, alreadyDone: false };
   createCollectionCardResult = { ok: true };
-  lastCuddleCall = null;
+  _lastCuddleCall = null;
   lastRecordTouchCall = null;
   resolveForPetCalls = [];
   nextEnvironmentBoundaryMs = 3600000;
@@ -457,15 +457,15 @@ function resetScenario() {
   uploadDoodleError = null;
   uploadDoodleCalls = 0;
   saveDoodleCalls = 0;
-  lastSaveDoodleArtUrl = null;
+  _lastSaveDoodleArtUrl = null;
   saveDoodleResult = { ok: true, alreadyDone: false };
   updateNicknameCalls = 0;
   lastNicknameValue = null;
   updateNicknameResult = { ok: true, alreadyDone: false, pet: null };
   getLatestDoodleArtUrlCalls = 0;
   saveDoodleShellCalls = 0;
-  lastSaveDoodleShellPetId = null;
-  lastSaveDoodleShellOperations = null;
+  _lastSaveDoodleShellPetId = null;
+  _lastSaveDoodleShellOperations = null;
   getDoodleShellResult = null;
   getDoodleShellCalls = 0;
   storyStateResult = null;
@@ -479,7 +479,7 @@ function resetScenario() {
   dailyNoteOpenedError = null;
   dailyNoteOpenedCalls = 0;
   cachedPetsArg = null;
-  setActivePetCalls = 0;
+  _setActivePetCalls = 0;
   lastActivePet = null;
   petRefreshRevision += 1;
   petSelectionRevision = 0;

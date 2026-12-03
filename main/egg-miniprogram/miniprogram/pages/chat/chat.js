@@ -38,7 +38,7 @@ function windowHeight() {
     const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
     const height = Number(info && info.windowHeight);
     return Number.isFinite(height) && height > 0 ? Math.round(height) : 0;
-  } catch (error) {
+  } catch (_error) {
     return 0;
   }
 }
@@ -56,7 +56,7 @@ function reducedMotionEnabled() {
       ? wx.getSystemSetting()
       : (wx.getSystemInfoSync ? wx.getSystemInfoSync() : {});
     return Boolean(system.reducedMotion || system.enableReduceMotion);
-  } catch (error) {
+  } catch (_error) {
     return false;
   }
 }
@@ -675,7 +675,7 @@ Page(withPhoneGate({
           try {
             this.wsManager.sendText(pending);
             this.setData({ chatState: STATE_THINKING });
-          } catch (err) {
+          } catch (_err) {
             this.setData({ draft: pending, chatState: STATE_IDLE });
             wx.showToast({ title: '发送失败，请重试', icon: 'none' });
           }
@@ -857,7 +857,7 @@ Page(withPhoneGate({
 
     try {
       this.wsManager.sendText(text);
-    } catch (err) {
+    } catch (_err) {
       wx.showToast({ title: '发送失败，请重试', icon: 'none' });
       return;
     }

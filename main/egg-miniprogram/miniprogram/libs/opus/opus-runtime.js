@@ -98,7 +98,7 @@ function loadWasmRuntime() {
     if (fs && typeof fs.accessSync === 'function') {
       try {
         fs.accessSync(wasmPath);
-      } catch (e) {
+      } catch (_e) {
         reject(new Error('libopus.wasm not bundled'));
         return;
       }

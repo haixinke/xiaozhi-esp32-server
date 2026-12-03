@@ -1,0 +1,17 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "formatter": {
+    "enabled": false
+  },
+  "linter": {
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noUnusedVariables": "error"
+      }
+    }
+  },
+  "files": {
+    "includes": ["miniprogram/**", "scripts/**", "!**/node_modules"]
+  }
+}

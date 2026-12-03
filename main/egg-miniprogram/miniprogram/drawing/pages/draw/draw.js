@@ -37,7 +37,7 @@ const definition = {
     try {
       const info = wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
       this.setData({ reducedMotion: Boolean(info.reducedMotion || info.enableReduceMotion) });
-    } catch (error) { /* 旧基础库无辅助功能字段时保留默认动效。 */ }
+    } catch (_error) { /* 旧基础库无辅助功能字段时保留默认动效。 */ }
     await this.onRetry();
   },
   async onReady() {
@@ -52,7 +52,7 @@ const definition = {
       this.setData({ canvasReady: true });
       this.tryBeginPreview();
       return true;
-    } catch (error) {
+    } catch (_error) {
       if (!this.disposed) this.setData({ errorText: '画纸没有准备好，请点击重试' });
       return false;
     }

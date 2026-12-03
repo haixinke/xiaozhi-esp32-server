@@ -1,5 +1,5 @@
 // 涂鸦图片上传与回显：图片经通用上传接口 /upload/image 传 OSS，画作出处存 hatch-action payload。
-const { post, get } = require('./request');
+const { get } = require('./request');
 const auth = require('./auth');
 const { API_BASE_URL } = require('../config/api');
 
@@ -34,7 +34,7 @@ function uploadDoodleImage(tempFilePath) {
             return;
           }
           resolve(envelope.data);
-        } catch (error) {
+        } catch (_error) {
           reject({ userMessage: '画作上传失败' });
         }
       },
@@ -66,7 +66,7 @@ async function getLatestDoodleArtUrl(petId) {
   if (typeof payload === 'string') {
     try {
       parsed = JSON.parse(payload);
-    } catch (error) {
+    } catch (_error) {
       // 后端返回非法 JSON 时按无画作处理，不抛原生异常破坏调用方
       return '';
     }

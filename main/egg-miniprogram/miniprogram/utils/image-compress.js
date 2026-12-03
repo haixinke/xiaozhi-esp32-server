@@ -47,7 +47,7 @@ function downscaleWithCanvas(page, src) {
     let query;
     try {
       query = wx.createSelectorQuery().in(page);
-    } catch (error) {
+    } catch (_error) {
       resolve(null);
       return;
     }

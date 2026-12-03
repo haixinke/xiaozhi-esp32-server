@@ -5,6 +5,10 @@
   "description": "蛋宝宝微信小程序",
   "type": "commonjs",
   "scripts": {
-    "test": "node --test --test-timeout=30000 'miniprogram/**/*.test.js' 'scripts/*.test.js'"
+    "test": "node --test --test-timeout=30000 'miniprogram/**/*.test.js' 'scripts/*.test.js'",
+    "check": "biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9"
   }
 }

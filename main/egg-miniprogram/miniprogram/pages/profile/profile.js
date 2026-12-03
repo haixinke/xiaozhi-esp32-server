@@ -143,7 +143,7 @@ Page(withPhoneGate({
           }
           const avatarUrl = envelope.data;
           this.saveProfile({ avatarUrl });
-        } catch (error) {
+        } catch (_error) {
           wx.showToast({ title: '头像上传失败', icon: 'none' });
         }
       },

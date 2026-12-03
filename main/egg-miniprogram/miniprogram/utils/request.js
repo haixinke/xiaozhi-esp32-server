@@ -49,7 +49,7 @@ function performRequest(options, retried401) {
           auth.clearSession();
           try {
             await getApp().silentLogin();
-          } catch (error) {
+          } catch (_error) {
             reject(createError('unauthorized', statusCode));
             return;
           }

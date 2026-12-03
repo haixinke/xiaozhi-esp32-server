@@ -13,7 +13,7 @@ function getPetIconUrl(prototype) {
 /** 获取平台文件系统；不支持时仍可使用本次下载的临时图片。 */
 function fileSystem() {
   try { return wx.getFileSystemManager ? wx.getFileSystemManager() : null; }
-  catch (error) { return null; }
+  catch (_error) { return null; }
 }
 
 /** 每次命中均检查文件，防止系统清理后仍返回失效的缓存路径。 */
@@ -21,7 +21,7 @@ function exists(fs, path) {
   if (typeof path !== 'string' || !path) return false;
   if (!fs || !fs.accessSync) return true;
   try { fs.accessSync(path); return true; }
-  catch (error) { return false; }
+  catch (_error) { return false; }
 }
 
 /** 从持久元数据恢复缓存；storage 故障只影响缓存，不阻断图片展示。 */
@@ -29,7 +29,7 @@ function readSaved(fs, key, url) {
   try {
     const saved = wx.getStorageSync(key);
     return saved && saved.url === url && exists(fs, saved.path) ? saved.path : null;
-  } catch (error) { return null; }
+  } catch (_error) { return null; }
 }
 
 /** 保存到持久文件区；保存或元数据写入失败时保留仍可使用的本地路径。 */
@@ -45,13 +45,13 @@ function saveImage(fs, key, url, tempFilePath, done) {
         const path = result.savedFilePath || tempFilePath;
         if (result.savedFilePath) {
           try { wx.setStorageSync(key, { url, path }); }
-          catch (error) { /* 文件已保存，会话缓存仍可复用，不阻断展示。 */ }
+          catch (_error) { /* 文件已保存，会话缓存仍可复用，不阻断展示。 */ }
         }
         done(path);
       },
       fail: () => done(tempFilePath)
     });
-  } catch (error) { done(tempFilePath); }
+  } catch (_error) { done(tempFilePath); }
 }
 
 /** 下载并持久缓存宠物图标；并发去重，失败回调 null 且允许下次重试。 */

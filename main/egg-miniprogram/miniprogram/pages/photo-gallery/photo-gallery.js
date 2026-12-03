@@ -38,7 +38,7 @@ Page(withPhoneGate({
     // 关闭按钮避让右上角小程序胶囊（··· ⊙）：贴胶囊下缘 + 8px 间距
     try {
       this.setData({ viewerCloseTop: wx.getMenuButtonBoundingClientRect().bottom + 8 });
-    } catch (error) {
+    } catch (_error) {
       // 极少数基础库不支持时保留默认值
     }
     this._loadPage(1);
@@ -83,7 +83,7 @@ Page(withPhoneGate({
         timelineItems: buildTimelineItems(this._days, this._todayStr),
         hasMore: this._days.length < (res.total || 0)
       });
-    } catch (error) {
+    } catch (_error) {
       this.setData({ loaded: true, loadingMore: false });
       wx.showToast({ title: '写真集加载失败，请稍后重试', icon: 'none' });
     }

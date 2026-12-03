@@ -134,7 +134,7 @@ let uploadResponses = [];
   // 7. 无登录态 → reject '登录状态已失效'
   reset();
   let hasSession = false;
-  const doodleApiNoSession = require('./doodle-api');
+  const _doodleApiNoSession = require('./doodle-api');
   Module._load = function (req) {
     if (req === './auth') return { getSession: () => (hasSession ? { token: 't' } : null), clearSession: () => {} };
     return originalLoad.apply(this, arguments);

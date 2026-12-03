@@ -4,7 +4,7 @@ const Module = require('module');
 
 const componentPath = require.resolve('./incubation-scene');
 const originalLoad = Module._load;
-const originalComponent = global.Component;
+const _originalComponent = global.Component;
 let componentConfig;
 
 Module._load = function (request, parent, isMain) {

@@ -40,7 +40,7 @@ function uploadGenPhoto(tempFilePath) {
             return;
           }
           resolve(envelope.data);
-        } catch (error) {
+        } catch (_error) {
           reject({ userMessage: '照片上传失败' });
         }
       },

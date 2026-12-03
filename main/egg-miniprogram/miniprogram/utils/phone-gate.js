@@ -50,7 +50,7 @@ async function evaluateAccess() {
     // 渠道替换或删除可使账号重新只剩孵化中的蛋，旧门槛不能挡住新的孵化体验。
     app.globalData.phoneBindingRequired = false;
     return true;
-  } catch (error) {
+  } catch (_error) {
     // 状态未知时回首页的加载/重试流程，不能把恢复失败当成没有已破壳宠物。
     returnHome();
     return false;

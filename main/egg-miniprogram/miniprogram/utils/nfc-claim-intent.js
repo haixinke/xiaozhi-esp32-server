@@ -37,14 +37,14 @@ function getPendingNfcClaimIntent(now = Date.now()) {
       return null;
     }
     return intent;
-  } catch (e) {
+  } catch (_e) {
     clearPendingNfcClaimIntent();
     return null;
   }
 }
 
 function clearPendingNfcClaimIntent() {
-  try { wx.removeStorageSync(STORAGE_KEY); } catch (e) { /* ignore */ }
+  try { wx.removeStorageSync(STORAGE_KEY); } catch (_e) { /* ignore */ }
 }
 
 module.exports = {

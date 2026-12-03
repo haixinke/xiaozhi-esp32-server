@@ -194,7 +194,7 @@ Component({
     onIncubationAssetError(event) {
       // 窝垫等辅助素材加载失败：仅记录，不阻断主场景
       const dataset = (event && event.currentTarget && event.currentTarget.dataset) || {};
-      const asset = dataset.asset || 'scene-asset';
+      const _asset = dataset.asset || 'scene-asset';
       // 不抛错误事件，避免小素材失败导致整屏重试
     },
 
@@ -239,7 +239,7 @@ Component({
     },
 
     setupWeatherCanvas() {
-      const env = this.properties.environment || {};
+      const _env = this.properties.environment || {};
       // 使用 canvas-2d 工具初始化窗口天气画布
       canvas2d.createLayer(this, '#windowWeatherCanvas').then(layer => {
         if (!layer) {
@@ -347,7 +347,7 @@ Component({
           clockTopPx: Math.round(nameTopPx + 44),
           clockLeftPx: Math.round(safeLeft + 18)
         });
-      } catch (error) {
+      } catch (_error) {
         this.setData({ clockTopPx: 132, clockLeftPx: 18 });
       }
     }

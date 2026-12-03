@@ -60,7 +60,7 @@ Page(withPhoneGate({
       if (requestId !== this._requestId) return;
       if (!Array.isArray(games)) throw new Error('Invalid games response');
       this.setData({ playable: games.map(gameRow), loading: false });
-    } catch (error) {
+    } catch (_error) {
       if (requestId !== this._requestId) return;
       this.setData({ error: '活动加载失败，请重试', loading: false });
     }
@@ -79,7 +79,7 @@ Page(withPhoneGate({
         throw new Error('Invalid balance response');
       }
       this.setData({ starBalance: balance });
-    } catch (error) {
+    } catch (_error) {
       if (requestId !== this._requestId) return;
       this.setData({ balanceError: true });
     }

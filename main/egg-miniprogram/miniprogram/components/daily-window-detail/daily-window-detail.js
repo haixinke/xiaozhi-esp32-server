@@ -20,7 +20,7 @@ function reducedMotionEnabled() {
   try {
     const system = wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
     return Boolean(system.reducedMotion || system.enableReduceMotion);
-  } catch (error) {
+  } catch (_error) {
     return false;
   }
 }
@@ -87,7 +87,7 @@ Component({
         const statusBarHeight = Number(info.statusBarHeight || 20);
         const menuBottom = Number(menu && menu.bottom || 0);
         this.setData({ topbarTopPx: Math.round(menuBottom > statusBarHeight ? menuBottom + 14 : statusBarHeight + 64) });
-      } catch (error) {
+      } catch (_error) {
         this.setData({ topbarTopPx: 96 });
       }
     },

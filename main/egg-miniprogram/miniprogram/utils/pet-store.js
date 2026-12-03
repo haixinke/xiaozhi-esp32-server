@@ -41,11 +41,11 @@ function todayKey(now) {
 }
 
 function read(key) {
-  try { return wx.getStorageSync(key) || null; } catch (error) { return null; }
+  try { return wx.getStorageSync(key) || null; } catch (_error) { return null; }
 }
 
 function write(key, value) {
-  try { wx.setStorageSync(key, value); } catch (error) {}
+  try { wx.setStorageSync(key, value); } catch (_error) {}
   return value;
 }
 
@@ -90,13 +90,13 @@ const ACCOUNT_KEYS = [
 function clearAccountData() {
   petRoster.invalidateAccount();
   ACCOUNT_KEYS.forEach((key) => {
-    try { wx.removeStorageSync(key); } catch (error) {}
+    try { wx.removeStorageSync(key); } catch (_error) {}
   });
 }
 
 function clearUser() {
   petRoster.invalidateAccount();
-  try { wx.removeStorageSync(USER_KEY); } catch (error) {}
+  try { wx.removeStorageSync(USER_KEY); } catch (_error) {}
 }
 
 function isBound() {
@@ -127,7 +127,7 @@ function mapPetFromVO(vo) {
   const hatchAt = toTimestamp(vo.expectedHatchTime)
     || (hatchStartTime ? hatchStartTime + 7 * DAY : Date.now() + 7 * DAY);
   const createdAt = toTimestamp(vo.createDate) || hatchStartTime || Date.now();
-  const isHatched = vo.hatchStatus === 'HATCHED';
+  const _isHatched = vo.hatchStatus === 'HATCHED';
   const pet = {
     id: vo.id,
     ownerId: (user && user.id) || null,
@@ -192,7 +192,7 @@ function refreshPets(options) {
   return petRoster.refreshPets(mapPetFromVO, options);
 }
 
-function addProgress(pet, amount) {
+function _addProgress(pet, amount) {
   pet.progress = Math.min(100, pet.progress + amount);
   pet.stage = pet.progress > 0 ? 'hatching' : 'waiting';
   return pet;
@@ -310,7 +310,7 @@ function saveDoodleShell(petId, operations) {
   try {
     wx.setStorageSync(DOODLE_SHELL_KEY, { petId, operations, savedAt: Date.now() });
     return true;
-  } catch (error) {
+  } catch (_error) {
     return false;
   }
 }
@@ -443,7 +443,7 @@ function translateZodiac(zodiac) {
   return ZODIAC_MAP[code] || zodiac;
 }
 
-function getZodiac(timestamp) {
+function _getZodiac(timestamp) {
   const date = new Date(timestamp);
   const key = (date.getMonth() + 1) * 100 + date.getDate();
   if (key >= 120 || key <= 218) return '水瓶座';
@@ -460,7 +460,7 @@ function getZodiac(timestamp) {
   return '摩羯座';
 }
 
-function derivePersonality(pet) {
+function _derivePersonality(pet) {
   const latestLesson = pet.preferences.lessons.length ? pet.preferences.lessons[pet.preferences.lessons.length - 1].value : '';
   const latestWish = pet.preferences.wishes.length ? pet.preferences.wishes[pet.preferences.wishes.length - 1].value : '';
   if (latestLesson === '学会勇敢') return { mbti: 'ENTJ', text: '勇敢、有主见，也会把你护在身后。' };

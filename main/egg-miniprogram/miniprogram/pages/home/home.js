@@ -278,7 +278,7 @@ Page({
         ? Number(menuRect.bottom) + 8
         : statusBarHeight + 42;
       this.setData({ nameTopPx: Math.round(nameTopPx) });
-    } catch (error) {
+    } catch (_error) {
       this.setData({ nameTopPx: 88 });
     }
   },
@@ -354,7 +354,7 @@ Page({
       if (shouldRestoreDoodle || previousPetId !== (snapshot.pet && String(snapshot.pet.id))) {
         this.restoreDoodleArt(snapshot.pet);
       }
-    } catch (error) {
+    } catch (_error) {
       // 拉取失败(未登录/网络异常)保持空态,不打扰用户
       if (!this.data.pet) {
         this.setData({ petRestoreError: '宠物状态加载失败，请重试' });
@@ -413,10 +413,10 @@ Page({
         this._dailyNoteAudio = audio;
         if (audio.onError) audio.onError(() => this.releaseDailyNoteSound());
         this._dailyNoteSoundTimer = setTimeout(() => {
-          if (this._dailyNoteAudio) { try { this._dailyNoteAudio.play(); } catch (error) {} }
+          if (this._dailyNoteAudio) { try { this._dailyNoteAudio.play(); } catch (_error) {} }
         }, DAILY_NOTE_SOUND_DELAY_MS);
       }
-    } catch (error) {
+    } catch (_error) {
       this.releaseDailyNoteSound();
     }
     this._dailyNoteArrivalTimer = setTimeout(() => {
@@ -435,7 +435,7 @@ Page({
 
   releaseDailyNoteSound() {
     if (!this._dailyNoteAudio) return;
-    try { this._dailyNoteAudio.stop(); this._dailyNoteAudio.destroy(); } catch (error) {}
+    try { this._dailyNoteAudio.stop(); this._dailyNoteAudio.destroy(); } catch (_error) {}
     this._dailyNoteAudio = null;
   },
 
@@ -462,7 +462,7 @@ Page({
       // 打开成功当日入口回宠物站姿 icon：清空纸条，下次 onShow 拉取返回空维持该态
       this.setData({ dailyNote: null });
       this.loadStarBalance(true);
-    } catch (error) {
+    } catch (_error) {
       // 失败保留 dailyNote 与红点，用户可重试；弹层可关闭
       this.setData({ dailyNoteOpening: false });
       wx.showToast({ title: '打开失败，请重试', icon: 'none' });
@@ -977,7 +977,7 @@ Page({
           width: Math.max(0, Number(info.windowWidth || 0)),
           height: Math.max(0, Number(info.windowHeight || 0)) || 667
         };
-      } catch (error) {
+      } catch (_error) {
         this._storyViewportSize = { width: 0, height: 667 };
       }
     }
@@ -1387,7 +1387,7 @@ Page({
       try {
         const result = await this._hatchPromise;
         this._finishHatch(result);
-      } catch (error) {
+      } catch (_error) {
         this._finishHatch(null);
       }
     })();
@@ -1399,7 +1399,7 @@ Page({
       try {
         const result = await this._hatchPromise;
         this._finishHatch(result);
-      } catch (error) {
+      } catch (_error) {
         this._finishHatch(null);
       }
     })();

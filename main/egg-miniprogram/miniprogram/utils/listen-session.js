@@ -57,7 +57,7 @@ function createListenSession({ api = listenApi, clock = defaultClock, onChange =
     const requestGeneration = generation;
     feedbackInFlight = true;
     let response;
-    try { response = await api.getFeedback(groupId); } catch (error) { response = null; }
+    try { response = await api.getFeedback(groupId); } catch (_error) { response = null; }
     if (!valid(requestGeneration)) return;
     feedbackInFlight = false;
     if (!waiting) return;

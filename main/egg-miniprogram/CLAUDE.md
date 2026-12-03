@@ -135,6 +135,9 @@ node main/egg-miniprogram/miniprogram/utils/pet-roster.test.js
 # 工程完整性校验
 node main/egg-miniprogram/scripts/verify-project.js
 
+# 静态检查（Biome，目前只启用 noUnusedVariables；`catch (_error)` 为惯用豁免写法）
+cd main/egg-miniprogram && npm run check
+
 # 语法检查
 find main/egg-miniprogram -type f -name '*.js' -print0 | xargs -0 -n1 node --check
 find main/egg-miniprogram -type f -name '*.json' -print0 | xargs -0 -n1 jq empty

@@ -22,7 +22,7 @@ function setup() {
     return originalLoad.apply(this, arguments);
   };
   for (const name of ['./pet-store', './pet-roster']) {
-    try { delete require.cache[require.resolve(name)]; } catch (error) {}
+    try { delete require.cache[require.resolve(name)]; } catch (_error) {}
   }
   let store;
   try { store = require('./pet-store'); } finally { Module._load = originalLoad; }

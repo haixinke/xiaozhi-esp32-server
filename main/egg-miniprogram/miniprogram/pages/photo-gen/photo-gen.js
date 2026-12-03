@@ -204,7 +204,7 @@ Page(withPhoneGate({
       } else if (task.status === 'REVIEWING' && this.data.statusText !== '生成完成，审核中…') {
         this.setData({ statusText: '生成完成，审核中…' });
       }
-    } catch (error) {
+    } catch (_error) {
       // 单次轮询失败（网络抖动）不打断，等待下一次
     }
   }

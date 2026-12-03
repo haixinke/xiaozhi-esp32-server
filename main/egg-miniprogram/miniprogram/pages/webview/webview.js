@@ -27,7 +27,7 @@ Page({
     let decoded;
     try {
       decoded = decodeURIComponent(raw);
-    } catch (e) {
+    } catch (_e) {
       return '';
     }
     return decoded.startsWith('https://') ? decoded : '';

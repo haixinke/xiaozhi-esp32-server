@@ -52,7 +52,7 @@ Page(withPhoneGate({
     try {
       const system = wx.getSystemSetting ? wx.getSystemSetting() : wx.getSystemInfoSync();
       reducedMotion = Boolean(system.reducedMotion || system.enableReduceMotion);
-    } catch (error) {}
+    } catch (_error) {}
     this.petIconPrototype = pet.prototype;
     this.setData({ petName: pet.name || '蛋宝宝', reducedMotion });
     this.session = createListenSession({
@@ -133,15 +133,15 @@ Page(withPhoneGate({
         this.audio.obeyMuteSwitch = true;
         if (audio.onError) audio.onError(() => { if (this.audio === audio) this.releaseAudio(); });
         this.soundTimer = setTimeout(() => {
-          if (this.pageActive && this.audio) { try { this.audio.play(); } catch (error) {} }
+          if (this.pageActive && this.audio) { try { this.audio.play(); } catch (_error) {} }
         }, SOUND_DELAY_MS);
       }
-    } catch (error) {
+    } catch (_error) {
       this.releaseAudio();
     }
     if (!this.data.reducedMotion) {
       this.hapticTimer = setTimeout(() => {
-        if (this.pageActive && wx.vibrateShort) { try { wx.vibrateShort({ type: 'light' }); } catch (error) {} }
+        if (this.pageActive && wx.vibrateShort) { try { wx.vibrateShort({ type: 'light' }); } catch (_error) {} }
       }, HAPTIC_DELAY_MS);
     }
   },
@@ -150,8 +150,8 @@ Page(withPhoneGate({
     const audio = this.audio;
     this.audio = null;
     if (!audio) return;
-    try { audio.stop(); } catch (error) {}
-    try { audio.destroy(); } catch (error) {}
+    try { audio.stop(); } catch (_error) {}
+    try { audio.destroy(); } catch (_error) {}
   },
 
   clearAward() {

@@ -2,7 +2,7 @@
 // 环境以蛋宝宝身份、陪伴日和本机时段为种子，可复现也便于验收。
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SEASONS = Object.freeze(['spring', 'summer', 'autumn', 'winter']);
-const PERIODS = Object.freeze(['day', 'sunset', 'night']);
+const _PERIODS = Object.freeze(['day', 'sunset', 'night']);
 const WEATHER_POOLS = Object.freeze({
   spring: Object.freeze(['sunny', 'cloudy', 'rain']),
   summer: Object.freeze(['sunny', 'cloudy', 'storm']),

@@ -13,7 +13,7 @@ Page(withPhoneGate({
       const snapshot = await petStore.refreshPets();
       if (!snapshot) return;
       this._render();
-    } catch (error) {
+    } catch (_error) {
       // 刷新失败：保持缓存渲染，不阻塞页面
     }
   },

@@ -18,7 +18,7 @@ Page({
         if (latest && String(latest.id) === String(pet.id)) {
           petStore.savePet({ ...latest, _hatchActions: Array.isArray(actions) ? actions : [] });
         }
-      } catch (error) {
+      } catch (_error) {
         // 拉取失败则沿用旧缓存或 tasks 默认值，不阻塞渲染
       }
     }

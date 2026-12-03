@@ -46,7 +46,7 @@ Page({
           return a.actionType === 'WISH' && a.actionDate === today;
         });
       }
-    } catch (e) { /* 拉取失败沿用本地 */ }
+    } catch (_e) { /* 拉取失败沿用本地 */ }
 
     // fallback：检查本地记录
     var wishes = (pet.preferences && pet.preferences.wishes) || [];

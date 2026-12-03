@@ -11,11 +11,11 @@ let dataRevision = 0;
 let petRevisions = Object.create(null);
 
 function read(key) {
-  try { return wx.getStorageSync(key) || null; } catch (error) { return null; }
+  try { return wx.getStorageSync(key) || null; } catch (_error) { return null; }
 }
 
 function write(key, value) {
-  try { wx.setStorageSync(key, value); } catch (error) {}
+  try { wx.setStorageSync(key, value); } catch (_error) {}
   return value;
 }
 

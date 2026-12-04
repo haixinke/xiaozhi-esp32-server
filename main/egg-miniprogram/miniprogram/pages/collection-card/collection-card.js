@@ -72,9 +72,14 @@ Page(withPhoneGate({
       gender: pet.gender || '',
       mbti: pet.mbti || '',
       bloodType: pet.bloodType || '',
-      personality: cardData.brief || pet.personalityBrief || '',
-      serial: petStore.cardSerial ? petStore.cardSerial(pet) : ''
+      personality: cardData.brief || pet.personalityBrief || ''
     };
+    // NFC 蛋宝宝编号：仅破壳首卡(source=HATCH)展示真实领取编号 NO.xx；无编号(免费/设备出生/历史)为 ''。
+    const eggNoLabel = cardData.source === 'HATCH' && petStore.eggNoLabel ? petStore.eggNoLabel(pet) : '';
+    // 分享/详情编号：有真实编号用 NO.xx，否则回退前端生成的旧编号 EGG-...
+    card.serial = eggNoLabel || (petStore.cardSerial ? petStore.cardSerial(pet) : '');
+    // 仅破壳首卡渲染编号行（'' 时 WXML wx:if 不渲染）
+    card.eggNoLabel = eggNoLabel;
     this.setData({
       pet,
       card,
@@ -151,6 +156,13 @@ Page(withPhoneGate({
       ctx.setFillStyle('#6E756D');
       ctx.font = `normal 17px ${FONT_FAMILY}`;
       ctx.fillText(subtitle, CX, titleCY + 28);
+
+      // NFC 蛋宝宝编号（仅破壳首卡有值）：保存图本身携带编号，离开小程序后仍可识别
+      if (card.eggNoLabel) {
+        ctx.setFillStyle('#8A6D4B');
+        ctx.font = `600 20px ${FONT_FAMILY}`;
+        ctx.fillText(card.eggNoLabel, CX, titleCY + 56);
+      }
 
       // === 插图区域 ===
       const ILLUS_W = CONTENT_W - 60;

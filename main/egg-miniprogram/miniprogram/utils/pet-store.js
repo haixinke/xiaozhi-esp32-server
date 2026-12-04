@@ -167,6 +167,8 @@ function mapPetFromVO(vo) {
     avatarUrl: vo.avatarUrl || '',
     collectionCards: vo.collectionCards || [],
     sceneUrl: vo.sceneUrl || '',
+    // NFC 领取编号：仅 NFC 成功领取的宠物携带；旧响应/旧缓存无此字段时为 null
+    eggNo: Number.isFinite(vo.eggNo) ? vo.eggNo : null,
     // 连续陪伴天数：用户级、按小纸条打开记录现算，后端未下发时按 0 处理
     companionDays: Number.isFinite(vo.companionDays) ? vo.companionDays : 0
   };
@@ -422,6 +424,14 @@ function recordTouch() {
   savePet(pet);
 }
 
+// NFC 蛋宝宝编号展示值：仅给"有编号"的宠物返回 `NO.xx`，无编号（免费/设备出生/历史）返回 ''。
+// 格式化规则：前缀 NO.，个位数补一个前导零，两位及以上保留完整数字（NO.01/NO.09/NO.10/NO.99/NO.100）。
+function eggNoLabel(pet) {
+  const no = pet && pet.eggNo;
+  if (!Number.isFinite(no) || no <= 0) return '';
+  return `NO.${String(no).padStart(2, '0')}`;
+}
+
 function cardSerial(pet) {
   const date = new Date(pet.hatchAt);
   const compact = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
@@ -558,6 +568,7 @@ module.exports = {
   getDailyStatus,
   recordTouch,
   cardSerial,
+  eggNoLabel,
   createCollectionCard,
   saveMessage,
   getMessages,

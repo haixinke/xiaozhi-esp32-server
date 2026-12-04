@@ -22,12 +22,15 @@ Page(withPhoneGate({
   _render() {
     const cards = [];
     petStore.getAllPets().forEach((pet) => {
+      // 仅破壳首卡(source=HATCH)展示所属蛋宝宝的 NFC 领取编号；无编号宠物为 ''，条目不渲染编号
+      const eggNoLabel = petStore.eggNoLabel ? petStore.eggNoLabel(pet) : '';
       (pet.collectionCards || []).forEach((card, index) => {
         cards.push({
           ...card,
           petId: pet.id,
           petType: pet.prototype || '玉兔',
           name: pet.name || pet.prototype || '蛋宝宝',
+          eggNoLabel: card.source === 'HATCH' ? eggNoLabel : '',
           // index 指向该宠物自己的 collectionCards，单卡页按 petId+index 定位
           index
         });

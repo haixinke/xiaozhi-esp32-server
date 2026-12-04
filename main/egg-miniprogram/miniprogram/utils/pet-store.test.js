@@ -329,6 +329,28 @@ const missingDays = petStore.mapPetFromVO({ ...eggVO, id: 'pet-days-3' });
 assert.strictEqual(missingDays.companionDays, 0, 'companionDays 缺失时兜底 0');
 console.log('pet-store mapPetFromVO companionDays: PASS');
 
+// --- mapPetFromVO: eggNo（NFC 领取编号）透传与旧响应/旧缓存兼容 ---
+// 正常下发：透传编号
+const withEggNo = petStore.mapPetFromVO({ ...eggVO, id: 'pet-no-1', eggNo: 7 });
+assert.strictEqual(withEggNo.eggNo, 7, 'eggNo 正常透传');
+// 后端未下发（旧响应）/缺失字段：兜底 null
+const missingEggNo = petStore.mapPetFromVO({ ...eggVO, id: 'pet-no-2' });
+assert.strictEqual(missingEggNo.eggNo, null, 'eggNo 缺失时兜底 null');
+console.log('pet-store mapPetFromVO eggNo: PASS');
+
+// --- eggNoLabel: NO. 前缀 + 个位数补零，两位及以上保留完整数字 ---
+assert.strictEqual(petStore.eggNoLabel({ eggNo: 1 }), 'NO.01', '个位数补一个前导零');
+assert.strictEqual(petStore.eggNoLabel({ eggNo: 9 }), 'NO.09');
+assert.strictEqual(petStore.eggNoLabel({ eggNo: 10 }), 'NO.10', '两位数不补零');
+assert.strictEqual(petStore.eggNoLabel({ eggNo: 99 }), 'NO.99');
+assert.strictEqual(petStore.eggNoLabel({ eggNo: 100 }), 'NO.100', '三位数保留完整数字');
+// 无编号（免费/设备出生/历史/旧缓存）：返回空串，调用方据此回退旧编号或不渲染
+assert.strictEqual(petStore.eggNoLabel({ eggNo: null }), '', 'null 编号返回空串');
+assert.strictEqual(petStore.eggNoLabel({}), '', '缺失字段返回空串');
+assert.strictEqual(petStore.eggNoLabel(null), '', '无宠物返回空串');
+assert.strictEqual(petStore.eggNoLabel({ eggNo: 0 }), '', '0 非法编号返回空串');
+console.log('pet-store eggNoLabel: PASS');
+
 runUpdateNicknameTests().catch((err) => {
   console.error(err);
   process.exit(1);

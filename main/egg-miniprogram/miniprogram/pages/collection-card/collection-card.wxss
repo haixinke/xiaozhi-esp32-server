@@ -6,6 +6,7 @@
 .title-copy { min-width: 0; }
 .name { display: block; overflow: hidden; color: #3C2D24; font-family: "PingFang SC", sans-serif; font-size: 46rpx; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .collect-context { display: block; overflow: hidden; margin-top: 5rpx; color: #6E756D; font-size: 17rpx; text-overflow: ellipsis; white-space: nowrap; }
+.egg-no { display: block; margin-top: 4rpx; color: #8A6D4B; font-size: 20rpx; font-weight: 600; letter-spacing: 1rpx; }
 .card-illustration-section { width: calc(100% - 60rpx); aspect-ratio: 4 / 5; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; overflow: hidden; margin: 0 auto; border-radius: 28rpx; background: linear-gradient(155deg, #EAF3F4, #F5F0DD 58%, #ECE7F5); }
 .illustration { width: 100%; height: 100%; }
 .card-data-section { min-height: 0; display: flex; flex: 1 1 auto; flex-direction: column; justify-content: center; padding: 18rpx 0 24rpx; gap: 14rpx; box-sizing: border-box; }

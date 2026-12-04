@@ -36,6 +36,10 @@ Module._load = function (request, parent, isMain) {
       const store = {
         getPetById: (petId) => (petsProvider ? petsProvider.find((p) => String(p.id) === String(petId)) || null : null),
         getAllPets: () => (petsProvider ? petsProvider.slice() : []),
+        eggNoLabel: (pet) => {
+          const no = pet && pet.eggNo;
+          return Number.isFinite(no) && no > 0 ? `NO.${String(no).padStart(2, '0')}` : '';
+        },
         refreshPets: async () => {
           const sequence = ++refreshSequence;
           if (listPetsError) throw listPetsError;
@@ -70,14 +74,14 @@ function makePage() {
   // --- 多宠物聚合：拍平所有宠物的收藏卡，按 createDate 正序，tie 按 sortOrder 升序 ---
   petsProvider = [
     {
-      id: 'pet-a', prototype: '锦鲤', name: '小金',
+      id: 'pet-a', prototype: '锦鲤', name: '小金', eggNo: 100,
       collectionCards: [
         { id: 'c1', brief: '首卡', source: 'HATCH', createDate: '2026-10-01 10:00:00', sortOrder: 0 },
         { id: 'c2', brief: '第二张', source: 'PHOTO', createDate: '2026-10-03 09:00:00', sortOrder: 1 }
       ]
     },
     {
-      id: 'pet-b', prototype: '玉兔', name: '小玉',
+      id: 'pet-b', prototype: '玉兔', name: '小玉', eggNo: 7,
       collectionCards: [
         { id: 'c3', brief: '兔首卡', source: 'HATCH', createDate: '2026-10-03 09:00:00', sortOrder: 0 }
       ]
@@ -99,6 +103,11 @@ function makePage() {
   assert.strictEqual(page.data.cards[1].petId, 'pet-b', '每张卡带 petId 供跳转');
   assert.strictEqual(page.data.cards[0].index, 0, 'index 为该宠物 collectionCards 内下标');
 
+  // --- 破壳首卡编号：按归属宠物取编号，仅 HATCH 卡展示，三位数保留完整 ---
+  assert.strictEqual(page.data.cards[0].eggNoLabel, 'NO.100', 'pet-a 破壳首卡带自己编号 NO.100');
+  assert.strictEqual(page.data.cards[1].eggNoLabel, 'NO.07', 'pet-b 破壳首卡带自己编号 NO.07，个位数补零');
+  assert.strictEqual(page.data.cards[2].eggNoLabel, '', '非 HATCH 卡不展示编号');
+
   // --- gapBefore：相邻两张都是破壳卡时，后一张带间距标记 ---
   assert.strictEqual(page.data.cards[0].gapBefore, false, '首张卡无 gapBefore');
   assert.strictEqual(page.data.cards[1].gapBefore, true, 'c3 与前一卡 c1 都是 HATCH，加间距');
@@ -119,6 +128,20 @@ function makePage() {
   await emptyPage.onShow();
   assert.strictEqual(emptyPage.data.cards.length, 0, '无卡宠物不产生条目');
   assert.match(template, /卡册还是空的/, '空态文案保留');
+
+  // --- 无编号历史宠物（eggNo 缺失的旧缓存）：首卡不渲染编号，沿用既有行为 ---
+  petsProvider = [
+    { id: 'pet-hist', prototype: '玉兔', name: '老兔', collectionCards: [{ id: 'ch', brief: '历史首卡', source: 'HATCH', createDate: '2026-09-01 08:00:00', sortOrder: 0 }] }
+  ];
+  listPetsResult = null;
+  listPetsError = new Error('network unavailable');
+  const histPage = makePage();
+  await histPage.onShow();
+  assert.strictEqual(histPage.data.cards.length, 1, '历史首卡仍展示');
+  assert.strictEqual(histPage.data.cards[0].eggNoLabel, '', '无编号历史宠物首卡不渲染编号');
+  // 卡册条目编号文案：有编号时拼接 "破壳首卡 · NO.xx"
+  assert.match(template, /item\.eggNoLabel \? ' · ' \+ item\.eggNoLabel : ''/, '卡册条目按 eggNoLabel 拼接编号');
+  listPetsError = null;
 
   // --- 网络刷新成功：按服务端列表重建缓存 ---
   petsProvider = [];

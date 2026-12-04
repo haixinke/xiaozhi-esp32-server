@@ -7,6 +7,7 @@
         <view class="title-copy">
           <text class="name">{{card.name}}</text>
           <text class="collect-context">{{subtitle}}</text>
+          <text wx:if="{{card.eggNoLabel}}" class="egg-no">{{card.eggNoLabel}}</text>
         </view>
       </view>
       <view class="card-illustration-section">

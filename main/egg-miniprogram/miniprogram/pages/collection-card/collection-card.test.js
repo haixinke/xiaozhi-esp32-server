@@ -19,10 +19,26 @@ Module._load = function (request, parent, isMain) {
     if (request === '../../utils/pet-store') {
       return {
         getPet: () => null,
-        getPetById: (petId) => (petId === 'pet-b'
-          ? { id: 'pet-b', prototype: '玉兔', name: '小玉', hatchedAt: Date.now(), collectionCards: [{ id: 'c3', brief: '兔首卡', style: '锦' }] }
-          : null),
-        todayKey: () => '2026-10-04'
+        getPetById: (petId) => {
+          if (petId === 'pet-b') {
+            return { id: 'pet-b', prototype: '玉兔', name: '小玉', hatchedAt: Date.now(), collectionCards: [{ id: 'c3', brief: '兔首卡', style: '锦' }] };
+          }
+          if (petId === 'pet-nfc') {
+            // NFC 领取宠物：破壳首卡带真实领取编号
+            return { id: 'pet-nfc', prototype: '锦鲤', name: '小金', eggNo: 7, hatchedAt: Date.now(), collectionCards: [{ id: 'c9', source: 'HATCH', brief: '锦鲤首卡' }] };
+          }
+          if (petId === 'pet-free') {
+            // 免费/历史宠物：无编号，首卡回退旧编号，页面不渲染编号行
+            return { id: 'pet-free', prototype: '玉兔', name: '小免', eggNo: null, hatchAt: Date.now(), collectionCards: [{ id: 'c8', source: 'HATCH', brief: '免费首卡' }] };
+          }
+          return null;
+        },
+        todayKey: () => '2026-10-04',
+        eggNoLabel: (pet) => {
+          const no = pet && pet.eggNo;
+          return Number.isFinite(no) && no > 0 ? `NO.${String(no).padStart(2, '0')}` : '';
+        },
+        cardSerial: () => 'EGG-KOI-20261004-000001'
       };
     }
     if (request === '../../utils/invite-api') {
@@ -75,6 +91,12 @@ assert.match(
   /<button wx:if="{{shareReady}}" class="secondary" open-type="share">分享给好友<\/button>/,
   'share button must remain rendered once the page is ready'
 );
+// 破壳首卡编号行：仅有编号(wx:if)时渲染，无编号的历史/免费卡不渲染
+assert.match(
+  template,
+  /<text wx:if="{{card\.eggNoLabel}}" class="egg-no">{{card\.eggNoLabel}}<\/text>/,
+  '破壳首卡必须按 eggNoLabel 条件渲染编号行'
+);
 
 (async () => {
   require('./collection-card');
@@ -108,6 +130,25 @@ assert.strictEqual(wxStubs.toastTitles[0], '收藏卡信息已更新，请刷新
 // navigateBack 有 600ms 延迟，等它触发后再断言
 await new Promise((resolve) => setTimeout(resolve, 700));
 assert.strictEqual(wxStubs.navigateBackCount, 1, '无卡时返回上一页');
+
+// --- 破壳首卡编号：NFC 宠物展示 NO.xx，无编号宠物回退旧编号且不渲染编号行 ---
+const nfcPage = {
+  ...Object.fromEntries(Object.entries(pageConfig).filter(([, value]) => typeof value === 'function')),
+  data: { ...pageConfig.data },
+  setData(changes) { this.data = { ...this.data, ...changes }; }
+};
+nfcPage.onLoad({ petId: 'pet-nfc', index: '0' });
+assert.strictEqual(nfcPage.data.card.eggNoLabel, 'NO.07', 'NFC 首卡展示真实领取编号');
+assert.strictEqual(nfcPage.data.card.serial, 'NO.07', 'NFC 首卡分享编号用 NO.xx 而非旧编号');
+
+const freePage = {
+  ...Object.fromEntries(Object.entries(pageConfig).filter(([, value]) => typeof value === 'function')),
+  data: { ...pageConfig.data },
+  setData(changes) { this.data = { ...this.data, ...changes }; }
+};
+freePage.onLoad({ petId: 'pet-free', index: '0' });
+assert.strictEqual(freePage.data.card.eggNoLabel, '', '无编号宠物不渲染编号行');
+assert.strictEqual(freePage.data.card.serial, 'EGG-KOI-20261004-000001', '无编号首卡回退旧编号');
 delete global.wx;
 
   const sharePage = makePage();

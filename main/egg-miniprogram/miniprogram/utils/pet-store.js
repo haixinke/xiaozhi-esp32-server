@@ -13,7 +13,8 @@ const PETS_KEY = 'eggbaby_mvp_pets_v1';
 const DOODLE_SHELL_KEY = 'eggbaby_doodle_shell_v1';
 
 const DAY = 24 * 60 * 60 * 1000;
-const HATCH_TOTAL_MINUTES = 7 * 24 * 60;
+// 与后端 Model X 一致：孵化基础时长 24h，任务减时压回 expectedHatchTime
+const HATCH_TOTAL_MINUTES = 24 * 60;
 
 const STATUS_LINES = {
   egg: {

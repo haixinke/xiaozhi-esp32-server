@@ -32,8 +32,8 @@ assert.strictEqual(storage.get('eggbaby_theme'), 'light',
 petStore.saveUser({ id: 42, nickname: '蛋友' });
 
 const now = Date.now();
-const sevenDays = 7 * 24 * 60 * 60 * 1000;
-const HATCH_TOTAL_MINUTES = 7 * 24 * 60;
+const hatchDurationMs = 24 * 60 * 60 * 1000;
+const HATCH_TOTAL_MINUTES = 24 * 60;
 const pad2 = (n) => String(n).padStart(2, '0');
 const dateKey = (ms) => {
   const d = new Date(ms);
@@ -47,7 +47,7 @@ const eggVO = {
   nickname: '',
   hatchStatus: 'EGG',
   hatchStartTime: new Date(now).toISOString(),
-  expectedHatchTime: new Date(now + sevenDays).toISOString(),
+  expectedHatchTime: new Date(now + hatchDurationMs).toISOString(),
   acceleratedMinutes: 0,
   prototype: '锦鲤',
   createDate: new Date(now).toISOString(),
@@ -61,13 +61,13 @@ assert.strictEqual(egg.prototype, '锦鲤', 'savePetFromVO maps prototype');
 assert.strictEqual(egg.name, '', 'savePetFromVO maps empty nickname');
 assert.strictEqual(egg.progress, 0, 'no accelerated minutes -> 0% progress');
 assert.strictEqual(egg.hatchStatus, 'EGG', 'savePetFromVO maps hatchStatus');
-assert.strictEqual(egg.hatchAt, now + sevenDays, 'hatchAt derived from expectedHatchTime');
+assert.strictEqual(egg.hatchAt, now + hatchDurationMs, 'hatchAt derived from expectedHatchTime');
 assert.strictEqual(egg.collectionCards.length, 0, 'EGG has empty collectionCards');
 assert.strictEqual(egg.todayMood, '开心', 'savePetFromVO maps todayMood');
 assert.strictEqual(petStore.getActivePetId(), 'pet-1', 'activePetId set on save');
 
-// stage: EGG + 远未到破壳 -> waiting
-assert.strictEqual(petStore.getStage(egg), 'waiting', 'EGG far from hatch -> waiting');
+// stage: EGG + 距破壳恰为 24h 基线 -> soon（hatchAt - now <= DAY，正好压线）
+assert.strictEqual(petStore.getStage(egg), 'soon', 'EGG at 24h baseline -> soon');
 // stage: EGG + 即将破壳(<=1天) -> soon
 const soonVO = { ...eggVO, expectedHatchTime: new Date(now + 3 * 60 * 60 * 1000).toISOString() };
 const soonPet = petStore.savePetFromVO(soonVO);
@@ -81,11 +81,12 @@ const hatchedVO = { ...eggVO, hatchStatus: 'HATCHED', expectedHatchTime: new Dat
 const hatchedPet = petStore.savePetFromVO(hatchedVO);
 assert.strictEqual(petStore.getStage(hatchedPet), 'hatched', 'HATCHED -> hatched');
 
-// progress 派生: acceleratedMinutes=720(12h) -> round(720/10080*100)=7
+// progress 派生: acceleratedMinutes=720 -> round(720/1440*100)=50
 const partialVO = { ...eggVO, acceleratedMinutes: 720 };
 const partialPet = petStore.savePetFromVO(partialVO);
-assert.strictEqual(partialPet.progress, 7, 'progress derived from acceleratedMinutes');
-assert.strictEqual(petStore.getStage(partialPet), 'hatching', 'progress>0 -> hatching');
+assert.strictEqual(partialPet.progress, 50, 'progress derived from acceleratedMinutes');
+// 50% 进度时距破壳恰为 24h，hatchAt - now <= DAY 压线 -> soon（单轨 Model X 下 soon 优先于 hatching）
+assert.strictEqual(petStore.getStage(partialPet), 'soon', 'progress>0 within 24h -> soon');
 
 // getDailyStatus 优先用后端 mood(todayMoodDate 为今天)
 petStore.savePetFromVO(eggVO);
@@ -161,12 +162,12 @@ assert.strictEqual(cardsPet.collectionCards[0].imageUrl, 'https://img/card.png',
 const fullProgressVO = {
   ...eggVO,
   acceleratedMinutes: HATCH_TOTAL_MINUTES,
-  expectedHatchTime: new Date(now + sevenDays).toISOString()
+  expectedHatchTime: new Date(now + hatchDurationMs).toISOString()
 };
 const fullProgressPet = petStore.savePetFromVO(fullProgressVO);
 assert.strictEqual(fullProgressPet.progress, 100, '100% progress');
-// acceleratedMinutes=10080 -> expectedHatchTime 被压到 hatchStartTime(=now)，now >= expected -> ready
-// 但 savePetFromVO 用 vo.expectedHatchTime 原值(now+7d)，故这里仍 soon/hatching；
+// acceleratedMinutes=1440 -> expectedHatchTime 被压到 hatchStartTime(=now)，now >= expected -> ready
+// 但 savePetFromVO 用 vo.expectedHatchTime 原值(now+24h)，故这里仍 soon/hatching；
 // 真实场景由后端重算 expectedHatchTime 返回。此处只校验无 prepared 返回。
 assert.notStrictEqual(petStore.getStage(fullProgressPet), 'prepared', 'no prepared stage');
 
@@ -192,7 +193,7 @@ petStore.saveUser({ id: 42, nickname: '蛋友' });
 const tk = petStore.todayKey();
 petStore.savePet({
   id: 'pet-1', ownerId: 42, prototype: '锦鲤', name: '小金',
-  createdAt: now, hatchAt: now + sevenDays, progress: 7, stage: 'hatching',
+  createdAt: now, hatchAt: now + hatchDurationMs, progress: 50, stage: 'hatching',
   lastInteractionAt: now,
   tasks: { nicknameDone: true, cuddleDate: tk, wishDate: '', lessonDate: '', doodleDone: false },
   preferences: { wishes: [{ date: tk, value: '安静陪伴你' }], lessons: [{ date: tk, value: '学会勇敢' }] },
@@ -204,7 +205,7 @@ petStore.savePet({
 const mergeVO = {
   id: 'pet-1', userId: 42, hatchStatus: 'EGG', prototype: '锦鲤',
   acceleratedMinutes: 780,
-  expectedHatchTime: new Date(now + sevenDays).toISOString(),
+  expectedHatchTime: new Date(now + hatchDurationMs).toISOString(),
   hatchStartTime: new Date(now).toISOString(),
   createDate: new Date(now).toISOString(),
   nickname: '小金'

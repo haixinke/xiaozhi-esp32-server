@@ -17,7 +17,7 @@
         <text class="empty-title">领取我的蛋宝宝</text>
         <text class="empty-desc">进入快乐仙岛，拨开云朵选一颗属于你的蛋，开始孵化旅程。</text>
         <button class="primary-button" loading="{{enteringIsland}}" disabled="{{enteringIsland}}" bindtap="onEnterIsland">进入快乐仙岛</button>
-        <text class="empty-note">免费领取限 1 只，NFC 可多张共存</text>
+        <text class="empty-note">免费领取限 1 只</text>
       </view>
 
       <!-- 孵化期：整屏场景 -->

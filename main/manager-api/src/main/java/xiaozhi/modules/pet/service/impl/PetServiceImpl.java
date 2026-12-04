@@ -740,6 +740,7 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
         vo.setSceneUrl(pet.getSceneUrl());
         vo.setPrototype(pet.getPrototype());
         vo.setSource(pet.getSource());
+        vo.setEggNo(pet.getEggNo());
         vo.setGender(pet.getGender());
         vo.setBloodType(pet.getBloodType());
         vo.setPersonalityBrief(pet.getPersonalityBrief());

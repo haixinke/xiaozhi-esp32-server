@@ -90,7 +90,7 @@ class PetServiceImplAdoptTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties,
-                wechatPhoneGate, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
+                wechatPhoneGate, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
     }
 

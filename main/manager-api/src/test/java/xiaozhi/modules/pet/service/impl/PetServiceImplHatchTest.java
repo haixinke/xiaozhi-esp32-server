@@ -90,7 +90,7 @@ class PetServiceImplHatchTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, null, null,
-                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
+                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
         when(petSceneProperties.randomSceneUrl(anyString())).thenReturn("https://oss.eggbabe.com/default-scenes/fish/scenes-fish-0.jpg");
         // LLM 不可用 → deriveMbti 走兜底(INFP)，不调 LLM
@@ -156,6 +156,8 @@ class PetServiceImplHatchTest {
     @DisplayName("happy path - EGG且到点: 破壳成功, 建 agent+设备, 回填档案, 返回 HATCHED")
     void hatch_eggReached_success() {
         PetEntity pet = eggPetReady();
+        // spec 用户故事 11：编号在领取时分配，破壳(无论先后)不改写 eggNo
+        pet.setEggNo(7);
         when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
 
         PetVO result = petService.hatch(USER_ID, PET_ID);
@@ -207,6 +209,8 @@ class PetServiceImplHatchTest {
         assertThat(updated.getGender()).isIn("MALE", "FEMALE");
         assertThat(updated.getBloodType()).isIn("A", "B", "O", "AB");
         assertThat(updated.getUpdater()).isEqualTo(USER_ID);
+        // 破壳回写不触碰领取编号：eggNo 保持领取时分配的值
+        assertThat(updated.getEggNo()).isEqualTo(7);
 
         // 创建破壳首卡
         verify(petCollectionCardService).createCard(eq(PET_ID), anyString(), anyString(), eq("HATCH"));

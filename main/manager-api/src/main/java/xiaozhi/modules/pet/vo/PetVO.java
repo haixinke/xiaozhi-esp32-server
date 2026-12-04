@@ -77,6 +77,9 @@ public class PetVO {
     @Schema(description = "创建来源: FREE(免费领取)/NFC(NFC触碰领取)/DEVICE_BIRTH(设备出生)，历史 INVITE_CODE 行已迁移为 FREE")
     private String source;
 
+    @Schema(description = "NFC蛋宝宝领取编号(全局唯一,仅NFC成功领取时分配; 免费/设备出生/历史记录为空)")
+    private Integer eggNo;
+
     @Schema(description = "性别: MALE/FEMALE/OTHER")
     private String gender;
 

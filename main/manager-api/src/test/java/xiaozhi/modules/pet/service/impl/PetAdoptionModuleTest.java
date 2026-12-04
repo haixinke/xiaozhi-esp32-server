@@ -7,6 +7,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.utils.SpringContextUtils;
+import xiaozhi.modules.pet.dao.PdcEggNoSequenceDao;
 import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.PetEntity;
 import java.util.List;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.*;
 /** 通过领养 interface 验证名额、替换和存量读取，不依赖展示或 LLM。 */
 class PetAdoptionModuleTest {
     private PetDao dao;
+    private PdcEggNoSequenceDao seqDao;
     private PetAdoptionModule module;
 
     @BeforeAll
@@ -34,7 +36,8 @@ class PetAdoptionModuleTest {
     @BeforeEach
     void setup() {
         dao = mock(PetDao.class);
-        module = new PetAdoptionModule(dao);
+        seqDao = mock(PdcEggNoSequenceDao.class);
+        module = new PetAdoptionModule(dao, seqDao);
     }
 
     @Test
@@ -203,6 +206,59 @@ class PetAdoptionModuleTest {
     void createFreeEggRejectsInvalidPrototype() {
         // 免费领养原型由服务端随机分配，但 module 层仍校验入参合法性，防止上层绕过白名单
         assertThatThrownBy(() -> module.createFreeEgg(7L, "龙")).isInstanceOf(RenException.class);
+        verify(dao, never()).insert(any(PetEntity.class));
+    }
+
+    @Test
+    void claimNfcEggAssignsEggNoAndAdvancesSequence() {
+        // 正式 NFC 确认领取发号：编号写入新蛋，序列推进一位（先取号后自增）
+        when(seqDao.nextForUpdate()).thenReturn(1);
+        var result = module.claimNfcEgg(7L, "锦鲤");
+        assertThat(result.pet().getEggNo()).isEqualTo(1);
+        var order = inOrder(seqDao);
+        order.verify(seqDao).nextForUpdate();
+        order.verify(seqDao).incrementNext();
+    }
+
+    @Test
+    void createNfcEggDoesNotAssignEggNo() {
+        // 纯数据库建蛋入口不发号：编号只在正式 NFC 确认领取分配
+        PetEntity egg = module.createNfcEgg(7L, "玉兔");
+        assertThat(egg.getEggNo()).isNull();
+        verifyNoInteractions(seqDao);
+    }
+
+    @Test
+    void createFreeEggDoesNotAssignEggNo() {
+        // 免费领取不占号：编号只属于 NFC 成功领取
+        PetEntity egg = module.createFreeEgg(7L, "锦鲤");
+        assertThat(egg.getEggNo()).isNull();
+        verifyNoInteractions(seqDao);
+    }
+
+    @Test
+    void claimNfcEggTakesNumberBeforeLockingPetRows() {
+        // 取号必须先于 activeForUpdate：序列行锁与 ai_pet 行锁获取顺序全路径一致，
+        // 避免并发事务交叉持锁死锁。先 nextForUpdate/incrementNext，再 selectList(FOR UPDATE)。
+        when(seqDao.nextForUpdate()).thenReturn(3);
+        module.claimNfcEgg(7L, "锦鲤");
+        var seqOrder = inOrder(seqDao);
+        seqOrder.verify(seqDao).nextForUpdate();
+        seqOrder.verify(seqDao).incrementNext();
+        // 取号发生在查询(并锁定)宠物行之前
+        var crossOrder = inOrder(seqDao, dao);
+        crossOrder.verify(seqDao).nextForUpdate();
+        crossOrder.verify(dao).selectList(any());
+    }
+
+    @Test
+    void duplicateNfcRejectionRollsBackNumber() {
+        // 同原型拦截抛异常时整笔事务回滚，已取编号随事务释放不占号（回滚语义由集成测试覆盖）；
+        // 此处验证取号与拦截在同一条 claimNfcEgg 路径内、拦截前已取号（由事务回滚兜底）。
+        when(seqDao.nextForUpdate()).thenReturn(5);
+        when(dao.selectList(any())).thenReturn(List.of(pet("owned", "NFC")));
+        assertThatThrownBy(() -> module.claimNfcEgg(7L, "锦鲤")).isInstanceOf(RenException.class);
+        // 单元层面无法体现事务回滚，仅确认取号发生在路径内且未建蛋
         verify(dao, never()).insert(any(PetEntity.class));
     }
 

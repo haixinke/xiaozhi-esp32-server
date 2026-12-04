@@ -130,7 +130,9 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
                     new ClassPathResource("db/changelog/202610041200.sql"),
                     new ClassPathResource("db/changelog/202607291000.sql"),
                     new ClassPathResource("db/changelog/202607301000.sql"),
-                    new ClassPathResource("db/changelog/202608271000.sql"))
+                    new ClassPathResource("db/changelog/202608271000.sql"),
+                    // 蛋宝宝编号：ai_pet.egg_no + 全局序列表 pdc_egg_no_sequence
+                    new ClassPathResource("db/changelog/202612041000.sql"))
                     .execute(dataSource);
             // 资产表 batch_id 非空，批次属静态基础数据，随 schema 一次性插入
             PdcNfcBatchEntity batch = new PdcNfcBatchEntity();
@@ -155,6 +157,8 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
         claimRecordDao.delete(new QueryWrapper<PdcNfcClaimRecordEntity>()
                 .eq("asset_id", ASSET_ID));
         assetDao.deleteById(ASSET_ID);
+        // 编号序列全局唯一且不回退：各用例从 1 重新起步，避免跨用例串号影响断言
+        jdbc.update("UPDATE pdc_egg_no_sequence SET next_no = 1 WHERE id = 1");
         insertActiveAsset("玉兔");
     }
 
@@ -392,6 +396,86 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
     }
 
     @Test
+    @DisplayName("成功领取分配编号 1 并透传到领取结果；免费/被替换宠物不占号")
+    void confirmAssignsEggNoFromSequence() {
+        assertThat(AopUtils.isAopProxy(claimService)).isTrue();
+        insertPet("pet-free-no", "玉兔", "FREE");
+
+        PdcNfcClaimResultVO result = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+
+        assertThat(result.claimStatus()).isEqualTo("CLAIMED");
+        // 首只成功领取的 NFC 蛋宝宝编号从 1 开始，并随 PetVO 透传
+        var pet = (xiaozhi.modules.pet.vo.PetVO) result.pet();
+        assertThat(pet.getEggNo()).isEqualTo(1);
+        // 落库一致：NFC 新蛋 egg_no=1；被替换的 FREE 宠物 egg_no 保持 NULL（不占号）
+        PetEntity nfcPet = petDao.selectById(pet.getId());
+        assertThat(nfcPet.getEggNo()).isEqualTo(1);
+        assertThat(petDao.selectById("pet-free-no").getEggNo()).isNull();
+        // 序列推进到 2
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        assertThat(jdbc.queryForObject(
+                "SELECT next_no FROM pdc_egg_no_sequence WHERE id = 1", Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("领取失败回滚不占号：建蛋成功但领取记录失败，序列不前进，下次领取仍取到 1")
+    void claimFailureRollsBackEggNo() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("CREATE TRIGGER reject_test_claim BEFORE INSERT ON pdc_nfc_claim_record "
+                + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test claim failure'");
+        try {
+            assertThatThrownBy(() -> claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID))
+                    .isInstanceOf(RuntimeException.class);
+            // 建蛋与取号同事务回滚：无 NFC 宠物残留，序列仍停在 1
+            assertThat(petDao.selectCount(new QueryWrapper<PetEntity>()
+                    .eq("user_id", USER_ID).eq("source", "NFC"))).isZero();
+            assertThat(jdbc.queryForObject(
+                    "SELECT next_no FROM pdc_egg_no_sequence WHERE id = 1", Integer.class))
+                    .isEqualTo(1);
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_test_claim");
+        }
+        // 回滚后下一次成功领取仍取到 1，成功序列保持连续
+        PdcNfcClaimResultVO retry = claimService.confirm(USER_ID, VALID_CLAIM_REF, UUID.randomUUID());
+        assertThat(((xiaozhi.modules.pet.vo.PetVO) retry.pet()).getEggNo()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("删除蛋宝宝后重新领取：新蛋拿下一个编号，旧编号仍对应原蛋")
+    void deletedPetKeepsOldEggNoAndNewClaimTakesNext() {
+        // spec 用户故事 12：删除后用另一张卡重新领取，新蛋获得下一个编号，旧编号始终对应原蛋。
+        // 第一次领取取 1，逻辑删除该蛋后第二次领取取 2，序列不回收旧号。
+        PetEntity first = adoptionModule.claimNfcEgg(USER_ID, "玉兔").pet();
+        assertThat(first.getEggNo()).isEqualTo(1);
+        String firstPetId = first.getId();
+        adoptionModule.deleteByUserId(USER_ID, firstPetId);
+        // 已删除蛋保留原编号（行保留、egg_no 不回收）
+        assertThat(petDao.selectById(firstPetId).getEggNo()).isEqualTo(1);
+        assertThat(petDao.selectById(firstPetId).getDeletedAt()).isPositive();
+
+        PetEntity second = adoptionModule.claimNfcEgg(USER_ID, "玉兔").pet();
+        assertThat(second.getEggNo()).isEqualTo(2);
+        assertThat(second.getId()).isNotEqualTo(firstPetId);
+    }
+
+    @Test
+    @DisplayName("同请求重放返回原编号：重放不再发号")
+    void replayReturnsOriginalEggNo() {
+        PdcNfcClaimResultVO first = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+        Integer firstEggNo = ((xiaozhi.modules.pet.vo.PetVO) first.pet()).getEggNo();
+        assertThat(firstEggNo).isEqualTo(1);
+
+        PdcNfcClaimResultVO replay = claimService.confirm(USER_ID, VALID_CLAIM_REF, REQUEST_ID);
+        assertThat(((xiaozhi.modules.pet.vo.PetVO) replay.pet()).getEggNo()).isEqualTo(firstEggNo);
+        // 重放不再发号：序列仍停在 2（首次领取推进过一次）
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        assertThat(jdbc.queryForObject(
+                "SELECT next_no FROM pdc_egg_no_sequence WHERE id = 1", Integer.class))
+                .isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("领取记录写入失败：邀请码替换与新蛋一起回滚")
     void claimRecordFailureRestoresReplacedInvitePet() {
         insertPet("pet-invite-rollback", "玉兔", "INVITE_CODE");
@@ -454,6 +538,48 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
             verifyNoInteractions(llmService);
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("跨用户并发领取：两个不同用户并发 claimNfcEgg 拿到相邻且唯一的编号")
+    void concurrentClaimsGetAdjacentUniqueEggNos() throws Exception {
+        // spec 测试决策 1：两个独立并发成功请求拿到相邻且唯一的编号。
+        // 全局序列单行 FOR UPDATE 行锁是跨用户并发的唯一排序点（用户锁只串行化同一人），
+        // 两个用户并行取号，验证行锁保证编号不重不漏、按成功顺序连续。
+        Long userB = 2002L;
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("INSERT IGNORE INTO sys_user(id) VALUES (?)", userB);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        TransactionTemplate txA = new TransactionTemplate(transactionManager);
+        TransactionTemplate txB = new TransactionTemplate(transactionManager);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var a = executor.submit(() -> {
+                await(start);
+                return txA.execute(status -> adoptionModule.claimNfcEgg(USER_ID, "锦鲤"));
+            });
+            var b = executor.submit(() -> {
+                await(start);
+                return txB.execute(status -> adoptionModule.claimNfcEgg(userB, "玉兔"));
+            });
+            start.countDown();
+            PetEntity petA = a.get(20, TimeUnit.SECONDS).pet();
+            PetEntity petB = b.get(20, TimeUnit.SECONDS).pet();
+
+            // 两个编号相邻且唯一（顺序不定，但集合恰为 {1,2}）
+            assertThat(java.util.Set.of(petA.getEggNo(), petB.getEggNo()))
+                    .containsExactlyInAnyOrder(1, 2);
+            // 落库一致且唯一约束成立
+            assertThat(petDao.selectById(petA.getId()).getEggNo()).isEqualTo(petA.getEggNo());
+            assertThat(petDao.selectById(petB.getId()).getEggNo()).isEqualTo(petB.getEggNo());
+            // 序列推进到 3（两个成功领取各 +1）
+            assertThat(jdbc.queryForObject(
+                    "SELECT next_no FROM pdc_egg_no_sequence WHERE id = 1", Integer.class))
+                    .isEqualTo(3);
+        } finally {
+            executor.shutdownNow();
+            petDao.delete(new QueryWrapper<PetEntity>().eq("user_id", userB));
         }
     }
 

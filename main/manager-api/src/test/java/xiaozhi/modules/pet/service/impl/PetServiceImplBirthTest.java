@@ -82,7 +82,7 @@ class PetServiceImplBirthTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 new PetAvatarProperties(), new PetCollectionCardProperties(), petCollectionCardService,
-                petSceneProperties, null, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao));
+                petSceneProperties, null, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
         when(llmService.isAvailable()).thenReturn(false);
     }
 

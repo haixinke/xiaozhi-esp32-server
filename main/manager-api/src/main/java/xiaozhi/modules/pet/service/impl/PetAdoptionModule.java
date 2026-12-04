@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
+import xiaozhi.modules.pet.dao.PdcEggNoSequenceDao;
 import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.PetEntity;
 
@@ -20,6 +21,7 @@ public class PetAdoptionModule {
     /** 孵化基础时长 24 小时：领养即设 hatchStartTime/expectedHatchTime，动作只做加速 */
     private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
     private final PetDao petDao;
+    private final PdcEggNoSequenceDao eggNoSequenceDao;
 
     /** NFC 领养结果；替换标记属于本次领养事实，不需要调用者重新扫描宠物列表。 */
     public record NfcEgg(PetEntity pet, boolean replacedInvitePet) { }
@@ -29,6 +31,11 @@ public class PetAdoptionModule {
     public NfcEgg claimNfcEgg(Long userId, String prototype) {
         validate(userId, prototype);
         lockUser(userId);
+        // 在锁定本用户宠物行之前取号：全局序列行锁与 ai_pet 行锁的获取顺序必须与
+        // 其它领取路径一致（用户锁→序列→ai_pet），否则两个并发事务交叉持锁会死锁。
+        // 取号在事务内、先取后增：失败时递增值随事务回滚，编号不被占用。
+        Integer eggNo = eggNoSequenceDao.nextForUpdate();
+        eggNoSequenceDao.incrementNext();
         List<PetEntity> owned = activeForUpdate(userId);
         // 同原型名额由 NFC/DEVICE_BIRTH 等不可替换来源占用；FREE 与历史 INVITE_CODE
         // 同属可替换来源（数据迁移前 INVITE_CODE 仍可能出现，迁移完成后统一为 FREE）。
@@ -40,7 +47,7 @@ public class PetAdoptionModule {
             logicallyDelete(userId, invite);
         }
         // 删除与建蛋保持同事务；同原型可替换宠物必须先被替换，才能释放唯一键名额。
-        return new NfcEgg(insertEgg(userId, prototype, "NFC"), !invites.isEmpty());
+        return new NfcEgg(insertEgg(userId, prototype, "NFC", eggNo), !invites.isEmpty());
     }
 
     /** 保留已有纯数据库建蛋入口的同原型名额语义。 */
@@ -51,7 +58,8 @@ public class PetAdoptionModule {
         if (activeForUpdate(userId).stream().anyMatch(pet -> prototype.equals(pet.getPrototype()))) {
             throw new RenException(ErrorCode.PET_ALREADY_EXISTS);
         }
-        return insertEgg(userId, prototype, "NFC");
+        // 纯数据库建蛋入口不发号：编号只在正式 NFC 确认领取(claimNfcEgg)分配
+        return insertEgg(userId, prototype, "NFC", null);
     }
 
     /** 免费领取限一只；与 NFC 共享同一用户级串行化和「任意未删除宠物占名额」语义。 */
@@ -62,7 +70,7 @@ public class PetAdoptionModule {
         if (!activeForUpdate(userId).isEmpty()) {
             throw new RenException(ErrorCode.PET_ALREADY_EXISTS);
         }
-        return insertEgg(userId, prototype, "FREE");
+        return insertEgg(userId, prototype, "FREE", null);
     }
 
     /** 查同原型 NFC 名额只读取事实；查询失败向外传播，不能降级成可领取。 */
@@ -118,12 +126,13 @@ public class PetAdoptionModule {
         return petDao.selectList(active(userId).last("FOR UPDATE"));
     }
 
-    private PetEntity insertEgg(Long userId, String prototype, String source) {
+    private PetEntity insertEgg(Long userId, String prototype, String source, Integer eggNo) {
         Date now = new Date();
         PetEntity pet = new PetEntity();
         pet.setUserId(userId);
         pet.setPrototype(prototype);
         pet.setSource(source);
+        pet.setEggNo(eggNo);
         pet.setHatchStatus("EGG");
         pet.setHatchStartTime(now);
         pet.setExpectedHatchTime(new Date(now.getTime() + HATCH_DURATION_MS));

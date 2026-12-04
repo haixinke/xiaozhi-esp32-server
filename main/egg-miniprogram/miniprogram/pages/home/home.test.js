@@ -998,40 +998,19 @@ async function run() {
   timerCallback();
   assert.strictEqual(navigatedTo, '/pages/wish/wish', 'wish tap navigates to wish page');
 
-  // 3. learn 未解锁时点击给出 feedback，不跳转
-  resetScenario();
-  cachedSession = { userId: 42, hasPhone: true };
-  requirePetStage('hatching');
-  const pageLearnLocked = makePage();
-  pageLearnLocked.onLoad();
-  pageLearnLocked.onShow();
-  pageLearnLocked.setData({ wishUnlocked: true, learnUnlocked: false });
-  pageLearnLocked.onCompanionTap({ currentTarget: { dataset: { key: 'learn' } } });
-  assert.strictEqual(pageLearnLocked.data.feedback, '蛋宝宝还没到早教的年龄，明天来试试吧。', 'locked learn shows feedback');
-  assert.strictEqual(navigatedTo, null, 'locked learn does not navigate');
-
-  // 3a. 领养未满 24h(未过第一天)：恢复后 learnUnlocked=false，点击拦截不跳转
+  // 3. 早教班领养后即可直接进入（无 24h 解锁门槛），点击跳转
   resetScenario();
   cachedSession = { userId: 42, hasPhone: true };
   requirePetStage('hatching', { createdAt: Date.now() - 2 * 60 * 60 * 1000 }); // 2 小时前领养
   const pageLearnYoung = makePage();
   pageLearnYoung.onLoad();
   pageLearnYoung.onShow();
-  assert.strictEqual(pageLearnYoung.data.learnUnlocked, false, 'learn stays locked within the first day');
   pageLearnYoung.onCompanionTap({ currentTarget: { dataset: { key: 'learn' } } });
-  assert.strictEqual(pageLearnYoung.data.feedback, '蛋宝宝还没到早教的年龄，明天来试试吧。', 'first-day learn click shows feedback');
-  assert.strictEqual(navigatedTo, null, 'first-day learn does not navigate');
-
-  // 3b. 领养满 24h(过了第一天)：恢复后 learnUnlocked=true，点击解锁可跳转
-  resetScenario();
-  cachedSession = { userId: 42, hasPhone: true };
-  requirePetStage('hatching', { createdAt: Date.now() - 25 * 60 * 60 * 1000 }); // 25 小时前领养
-  const pageLearnOld = makePage();
-  pageLearnOld.onLoad();
-  pageLearnOld.onShow();
-  assert.strictEqual(pageLearnOld.data.learnUnlocked, true, 'learn unlocks after the first day');
-  pageLearnOld.onCompanionTap({ currentTarget: { dataset: { key: 'learn' } } });
-  assert.strictEqual(pageLearnOld.data.feedback, '', 'unlocked learn shows no locked feedback');
+  assert.strictEqual(timerDelay, 300, 'learn navigation delayed 300ms');
+  assert.ok(typeof timerCallback === 'function', 'learn navigation scheduled');
+  timerCallback();
+  assert.strictEqual(navigatedTo, '/pages/lesson/lesson', 'learn tap navigates to lesson page within the first day');
+  assert.strictEqual(pageLearnYoung.data.feedback, '', 'learn tap shows no locked feedback');
 
   // 4. draw 点击打开涂鸦编辑器（不再显示占位 toast），并把本地缓存的 shell 传给编辑器恢复画布
   resetScenario();

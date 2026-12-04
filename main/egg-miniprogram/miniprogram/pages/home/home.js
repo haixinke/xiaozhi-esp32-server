@@ -17,8 +17,6 @@ const TOUCH_LINES = ['你碰到它啦。', '它轻轻晃了一下。', '它好�
 const SHARE_TITLE = '一起来养蛋宝宝吧';
 // ticket 03: 邀请码下线后分享统一为普通首页路径（无 inviteCode 参数）
 const SHARE_HOME_PATH = '/pages/home/home?v=1&source=home_share';
-// 早教班解锁门槛：领养满 24 小时（过第一天）后开放
-const LEARN_UNLOCK_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 // 破壳后故事场景轮询频率：与后端故事状态定时任务（每 10 分钟）保持一致
 const STORY_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 // 窗户弹层只在“在家”大场景的“卧室”小场景出现（硬编码产品约定）
@@ -159,7 +157,6 @@ Page({
     // 陪伴入口图标数据
     companionActions: [],
     wishUnlocked: true,
-    learnUnlocked: false,
     // 命名弹层与左上角布局数据
     nameTopPx: 88,
     showNameSheet: false,
@@ -533,8 +530,6 @@ Page({
     this._chatIconUrl = iconUrl;
     const presentation = petStore.getStagePresentation(stage);
     const wishUnlocked = true;
-    // 早教班过第一天(领养满24h)解锁：createdAt 缺失时视为已解锁，避免老数据被误锁
-    const learnUnlocked = !pet.createdAt || (Date.now() - pet.createdAt) >= LEARN_UNLOCK_MIN_AGE_MS;
     this.finishPetRestore({
       pet: { ...pet, petType: pet.prototype },
       stage,
@@ -545,8 +540,7 @@ Page({
       actionLabel: presentation.actionLabel,
       storyChatIcon: stage === 'hatched' ? storyChatIcon : '',
       wishUnlocked,
-      learnUnlocked,
-      companionActions: this.buildCompanionActions(wishUnlocked, learnUnlocked)
+      companionActions: this.buildCompanionActions(wishUnlocked)
     });
     if (stage === 'hatched') {
       petIcons.loadPetIcon(pet.prototype, (localPath) => {
@@ -596,13 +590,12 @@ Page({
   /**
    * 构建陪伴入口图标列表，附加解锁状态。
    * @param {boolean} wishUnlocked 许愿池是否已解锁
-   * @param {boolean} learnUnlocked 早教班是否已解锁
    * @returns {Array<{key: string, title: string, icon: string, locked: boolean}>}
    */
-  buildCompanionActions(wishUnlocked, learnUnlocked) {
+  buildCompanionActions(wishUnlocked) {
     return COMPANION_ACTIONS.map((action) => ({
       ...action,
-      locked: (action.key === 'wish' && !wishUnlocked) || (action.key === 'learn' && !learnUnlocked)
+      locked: action.key === 'wish' && !wishUnlocked
     }));
   },
 
@@ -1288,7 +1281,6 @@ Page({
   onCompanionTap(e) {
     const key = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key;
     if (key === 'wish' && !this.data.wishUnlocked) return this.showFeedback('许愿池还在准备中。');
-    if (key === 'learn' && !this.data.learnUnlocked) return this.showFeedback('蛋宝宝还没到早教的年龄，明天来试试吧。');
     if (key === 'draw') {
       // 打开编辑器前读本地涂鸦操作缓存(shell)，恢复画布让用户在之前作品上继续编辑
       const pet = this.data.pet;

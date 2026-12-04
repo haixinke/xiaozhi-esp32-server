@@ -82,11 +82,11 @@ Python 服务端对所有 AI 流水线组件 (ASR、TTS、LLM、VAD、意图识�
 
 ## graphify
 
-本项目在 `graphify-out/` 维护了代码知识图谱（用法由 PreToolUse hook 强制执行）。修改代码后运行 `graphify update .` 保持图谱最新（AST-only，无 API 成本）。
+本项目在 `graphify-out/` 维护了代码知识图谱（用法由 PreToolUse hook 强制执行）。`graphify-out/` 不入库，本地按需生成；修改代码后运行 `graphify update .` 保持本地图谱最新（AST-only，无 API 成本）。
 
 **定位概念先查图**：要找出某个业务概念、字段、URL、常量属于哪个文件/类时，先 `graphify query "<概念>"` 拿到候选文件和行号，再按图读文件。比直接 `rg` 全文搜索通常省一半以上的工具调用。
 
-**提交规则**：graphify 产物（`graphify-out/` 下所有文件）单独提交，不与业务代码混合。业务提交前先 `git reset -q graphify-out`，业务提交后再单独提交图谱更新。
+**不跟踪**：`graphify-out/` 已加入 `.gitignore`，图谱产物不提交、不随仓库分发；clone 或换机器后首次使用前需本地跑一次 `graphify update .` 生成。
 
 ## IDE diagnostics 判别规则
 

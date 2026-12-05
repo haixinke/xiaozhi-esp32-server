@@ -33,7 +33,7 @@ const stars = [
 ];
 
 module.exports = {
-  assets: { pond: root + 'pond.jpg', clouds: root + 'clouds.webp' },
+  assets: { pond: root + 'pond.jpg', clouds: root + 'clouds.png' },
   // 关键时长（ms）：light 为选中到跳转的过渡，seal 为盖章长按时长，egg 为长按选中时长。
   durations: { fade: 650, egg: 6000, seal: 2000, light: 180 },
   // inset 让不同蛋图在容器内有轻微视觉修正，避免长短不一看起来不齐。

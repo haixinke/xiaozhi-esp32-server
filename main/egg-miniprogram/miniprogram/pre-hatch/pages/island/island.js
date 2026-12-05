@@ -2,6 +2,7 @@
 // 交互分三层：手指涂抹擦开云层（canvas destination-out）→ 轻点露出的蛋听一句回应 →
 // 长按蛋直到进度满才算选中，随后进入认领书。选中结果不落库、不持久化（Q2/Q3 纯仪式）。
 const content = require('../../config/onboarding');
+const TAP_DURATION_MS = 240;
 
 Page({
   data: {
@@ -91,7 +92,8 @@ Page({
           this.cloudContext.drawImage(image, this.art.left, this.art.top, this.art.width, this.art.height);
         }
       };
-      image.onerror = () => {
+      image.onerror = error => {
+        console.warn('[快乐仙岛] 云图加载失败', content.assets.clouds, error);
         if (this.pageActive) this.showSystemNotice('云朵加载失败，请重试');
         this.cloudContext = null;
       };
@@ -197,6 +199,7 @@ Page({
       lightStyle: `left:${this.art.left + egg.x * this.art.width}px;top:${this.art.top + egg.y * this.art.height}px;opacity:${glow};transform:translate(-50%,-50%) scale(${scale});background:radial-gradient(circle,#FAFAF8 0 24%,${egg.light} 45%,${egg.glow} 64%,transparent 79%);`
     });
     if (progress === 1) {
+      if (this.hold.audioStarted) this.audio.stop();
       this.hold = null;
       this.eggComplete = true;
       this.later(() => {
@@ -207,11 +210,15 @@ Page({
       }, content.durations.light);
       return;
     }
+    if (elapsed >= TAP_DURATION_MS && !this.hold.audioStarted) {
+      this.hold.audioStarted = this.playEggAudio(this.hold.index, true);
+    }
     this.eggTimer = this.later(() => this.eggTick(), Math.min(40, content.durations.egg - elapsed));
   },
 
   cancelEggHold() {
     this.clearTimer(this.eggTimer);
+    if (this.hold?.audioStarted) this.audio.stop();
     this.hold = null;
     if (!this.eggComplete) this.setData({ holdingEgg: -1, holdProgress: 0, lightStyle: '' });
   },
@@ -222,7 +229,7 @@ Page({
     const { index, start } = this.hold;
     this.cancelEggHold();
     // 短按（<240ms）视为轻点：播放对应音效并说一句回应
-    if (Date.now() - start < 240) this.respond(index);
+    if (Date.now() - start < TAP_DURATION_MS) this.respond(index);
   },
 
   onSceneTouchCancel() {
@@ -234,20 +241,28 @@ Page({
     this.clearTimer(this.phraseTimer);
     this.clearTimer(this.responseTimer);
     this.setData({ respondingEgg: index, phrase: content.eggs[index].phrase });
-    if (this.data.soundOn && wx.createInnerAudioContext) {
-      if (!this.audio) this.audio = wx.createInnerAudioContext();
-      this.audio.stop();
-      this.audio.src = content.eggs[index].sound;
-      this.audio.play();
-    }
+    this.playEggAudio(index, false);
     this.responseTimer = this.later(() => this.setData({ respondingEgg: -1 }), 780);
     this.phraseTimer = this.later(() => { if (!this.hold) this.setData({ phrase: '' }); }, 3600);
+  },
+
+  playEggAudio(index, loop) {
+    if (!this.data.soundOn || !wx.createInnerAudioContext) return false;
+    if (!this.audio) this.audio = wx.createInnerAudioContext();
+    this.audio.stop();
+    this.audio.loop = loop;
+    this.audio.src = content.eggs[index].sound;
+    this.audio.play();
+    return true;
   },
 
   onToggleSound() {
     const soundOn = !this.data.soundOn;
     this.setData({ soundOn });
-    if (!soundOn && this.audio) this.audio.stop();
+    if (!soundOn && this.audio) {
+      this.audio.stop();
+      if (this.hold) this.hold.audioStarted = false;
+    }
   },
 
   onBack() {

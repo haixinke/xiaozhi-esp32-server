@@ -2,10 +2,11 @@ const assert = require('assert');
 const { createPageHarness } = require('../../../../scripts/page-harness');
 
 let audioPlays = 0;
+let audioStops = 0;
 let audioDestroyed = 0;
 
 // 画布：记录擦除调用，alpha 固定为 255（未擦开）以验证"先擦云才能点蛋"
-const canvasCalls = { erase: 0 };
+const canvasCalls = { erase: 0, imageSource: '' };
 function makeCanvas() {
   const context = new Proxy({
     getImageData: () => ({ data: [0, 0, 0, 255] })
@@ -25,7 +26,10 @@ function makeCanvas() {
     getContext: () => context,
     createImage: () => {
       const image = {};
-      Object.defineProperty(image, 'src', { set() { if (image.onload) image.onload(); } });
+      Object.defineProperty(image, 'src', { set(source) {
+        canvasCalls.imageSource = source;
+        if (image.onload) image.onload();
+      } });
       return image;
     }
   };
@@ -45,7 +49,7 @@ const harness = createPageHarness({
       };
     },
     createInnerAudioContext() {
-      return { play() { audioPlays += 1; }, stop() {}, destroy() { audioDestroyed += 1; } };
+      return { play() { audioPlays += 1; }, stop() { audioStops += 1; }, destroy() { audioDestroyed += 1; } };
     },
   },
   fakeTimers: true,
@@ -63,6 +67,8 @@ try {
 
   page.onReady();
   assert.ok(page.cloudContext, 'onReady initializes the cloud canvas');
+  assert.strictEqual(canvasCalls.imageSource, '/pre-hatch/assets/onboarding/clouds.png',
+    'the island canvas uses the PNG verified on iPhone');
   assert.strictEqual(cloudCanvas.width, 375 * 2, 'canvas is sized by device pixel ratio');
 
   // 落在第一只蛋的中心：坐标按画板比例换算
@@ -86,18 +92,50 @@ try {
   assert.strictEqual(page.data.respondingEgg, 0, 'short tap makes the egg respond');
   assert.ok(page.data.phrase.length > 0, 'responding shows the egg phrase');
   assert.strictEqual(audioPlays, 1, 'sound-on plays the response audio');
+  assert.strictEqual(page.audio.loop, false, 'a tap plays only once');
+
+  for (const cancel of [
+    () => page.onSceneTouchEnd(),
+    () => page.onSceneTouchMove(touch(0, 0)),
+    () => page.onSceneTouchCancel(),
+    () => page.onToggleSound()
+  ]) {
+    const playsBeforeHold = audioPlays;
+    page.onSceneTouchStart(touch(centerX, centerY));
+    assert.strictEqual(audioPlays, playsBeforeHold, 'the tap window stays quiet while pressed');
+    page.hold.start -= 300;
+    harness.flushTimers();
+    assert.strictEqual(audioPlays, playsBeforeHold + 1, 'a long press starts the egg sound');
+    assert.strictEqual(page.audio.src, egg.sound, 'the existing sound matches the egg');
+    assert.strictEqual(page.audio.loop, true, 'the sound repeats while pressed');
+    harness.flushTimers();
+    assert.strictEqual(audioPlays, playsBeforeHold + 1, 'progress ticks do not restart the sound');
+    const stopsBeforeCancel = audioStops;
+    cancel();
+    assert.strictEqual(audioStops, stopsBeforeCancel + 1, 'cancelling or muting stops the sound');
+    assert.strictEqual(audioPlays, playsBeforeHold + 1, 'cancelling a long press does not play the tap response');
+  }
+  page.onSceneTouchCancel();
+  page.onToggleSound();
+  page.onSceneTouchStart(touch(centerX, centerY));
+  page.onSceneTouchEnd();
+  assert.strictEqual(page.audio.loop, false, 'a later tap disables looping');
 
   // 长按进度：推进定时器直到进度满，随后跳转认领书
-  page.data.soundOn = false;
   const holdPage = harness.makePage();
   holdPage.onLoad();
   holdPage.onReady();
   holdPage.cloudIsClear = () => true;
   holdPage.onSceneTouchStart(touch(centerX, centerY));
   assert.strictEqual(holdPage.data.holdingEgg, 0);
+  holdPage.hold.start -= 300;
+  harness.flushTimers();
+  assert.strictEqual(holdPage.audio.loop, true);
+  const stopsBeforeComplete = audioStops;
   // 伪造时间推进：直接让 eggTick 看到已经过满时长
   holdPage.hold.start = Date.now() - 6000;
   holdPage.eggTick();
+  assert.strictEqual(audioStops, stopsBeforeComplete + 1, 'completing selection stops the sound');
   assert.strictEqual(holdPage.data.holdProgress, 1, 'holding for the full duration completes selection');
   harness.flushTimers(); // light 过渡
   harness.flushTimers(); // fade 后跳转

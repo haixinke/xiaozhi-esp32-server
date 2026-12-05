@@ -33,7 +33,10 @@
   "simulatorPluginLibVersion": {},
   "packOptions": {
     "ignore": [],
-    "include": []
+    "include": [
+      { "type": "file", "value": "pre-hatch/assets/onboarding/clouds.png" },
+      { "type": "glob", "value": "pre-hatch/assets/onboarding/response-*.wav" }
+    ]
   },
   "editorSetting": {}
 }

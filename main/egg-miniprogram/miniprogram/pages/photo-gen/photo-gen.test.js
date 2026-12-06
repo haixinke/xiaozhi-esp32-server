@@ -1,11 +1,13 @@
-// photo-gen 页面单元测试：node 直接运行（node photo-gen.test.js），桩 wx、image-gen-api 与 image-compress。
+// photo-gen 页面单元测试：node 直接运行（node photo-gen.test.js）。
 const assert = require('assert');
 const Module = require('module');
 
 const pagePath = require.resolve('./photo-gen');
+const phoneGatePath = require.resolve('../../utils/phone-gate');
 const originalLoad = Module._load;
 const originalPage = global.Page;
 const originalWx = global.wx;
+const originalGetApp = global.getApp;
 
 let pageConfig;
 let chooseMediaImpl = null;
@@ -22,7 +24,9 @@ let compressResult = null;
 let fileInfoSizes = {};
 
 Module._load = function (request, parent, isMain) {
-  if (request === '../../utils/phone-gate') return { withPhoneGate: (definition) => definition };
+  if (parent && parent.filename === phoneGatePath && request === './auth') {
+    return { getPhoneBindingContext: () => ({}), isPhoneBindingContextCurrent: () => true };
+  }
   if (parent && parent.filename === pagePath) {
     if (request === '../../utils/image-gen-api') {
       return {
@@ -48,6 +52,10 @@ Module._load = function (request, parent, isMain) {
 };
 
 global.Page = (config) => { pageConfig = config; };
+global.getApp = () => ({
+  globalData: {},
+  ensureLogin: async () => ({ userId: 'user-1', hasPhone: true })
+});
 global.wx = {
   chooseMedia: (opts) => chooseMediaImpl && chooseMediaImpl(opts),
   chooseImage: (opts) => chooseImageImpl && chooseImageImpl(opts),
@@ -75,6 +83,7 @@ function makePage() {
   const page = {
     ...pageConfig,
     data: { ...pageConfig.data },
+    _phoneGateAllowed: true, // 不涉及页面生命周期的用例从门禁通过后开始
     setData(patch) { Object.assign(this.data, patch); }
   };
   return page;
@@ -127,6 +136,40 @@ tests.push(['chooseMedia 正常时写入预览', async () => {
   page.onChoosePhoto();
   await page._choosing;
   assert.strictEqual(page.data.photoPreview, '/tmp/ok.jpg');
+}]);
+
+for (const callbackBeforeShow of [true, false]) {
+  const timing = callbackBeforeShow ? '页面隐藏时' : '页面恢复复查期间';
+  tests.push([`从相机确认返回时，${timing}收到的照片仍会显示`, async () => {
+    reset();
+    const page = makePage();
+    await page.onLoad({ petId: 'pet-9' });
+    await page.onShow();
+    let picker;
+    chooseMediaImpl = (opts) => { picker = opts; };
+    page.onChoosePhoto();
+    page.onHide();
+    const resumed = callbackBeforeShow ? null : page.onShow();
+    const cameraPath = 'wxfile://tmp_camera.jpg';
+    picker.success({ tempFiles: [{ tempFilePath: cameraPath, size: 1024 }] });
+    assert.strictEqual(page.data.photoPreview, '', '门禁复查通过前不处理照片');
+    await (resumed || page.onShow());
+    await page._choosing;
+    assert.strictEqual(page.data.photoPreview, cameraPath, '从相机返回后预览区应显示照片');
+  }]);
+}
+
+tests.push(['重新选图后，丢弃上一次选图的迟到回调', async () => {
+  reset();
+  const page = makePage();
+  const pickers = [];
+  chooseMediaImpl = (opts) => { pickers.push(opts); };
+  page.onChoosePhoto();
+  page.onChoosePhoto();
+  pickers[1].success({ tempFiles: [{ tempFilePath: '/tmp/new.jpg', size: 1024 }] });
+  pickers[0].success({ tempFiles: [{ tempFilePath: '/tmp/old.jpg', size: 1024 }] });
+  await page._choosing;
+  assert.strictEqual(page.data.photoPreview, '/tmp/new.jpg');
 }]);
 
 tests.push(['chooseImage 降级路径补 getFileInfo 后写入预览', async () => {
@@ -184,12 +227,12 @@ tests.push(['未选图时点击生成不动作', async () => {
 tests.push(['onLoad 缺 petId 回主页，有 petId 时创建任务透传给后端（写真按宠物隔离）', async () => {
   reset();
   const noPet = makePage();
-  noPet.onLoad({});
+  await noPet.onLoad({});
   assert.ok(callOrder.includes('reLaunch:/pages/home/home'), 'missing petId must reLaunch home');
 
   reset();
   const page = makePage();
-  page.onLoad({ petId: 'pet-9' });
+  await page.onLoad({ petId: 'pet-9' });
   assert.ok(!callOrder.some((c) => c.startsWith('reLaunch')), 'valid petId must not reLaunch');
   chooseMediaImpl = (opts) => opts.success({ tempFiles: [{ tempFilePath: '/tmp/ok.jpg', size: 1024 }] });
   page.onChoosePhoto();
@@ -266,6 +309,7 @@ tests.push(['onRetry 复位到选图态', () => {
   Module._load = originalLoad;
   global.Page = originalPage;
   global.wx = originalWx;
+  global.getApp = originalGetApp;
   if (failed > 0) {
     process.exit(1);
   }

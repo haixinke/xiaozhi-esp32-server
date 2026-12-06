@@ -33,6 +33,7 @@ Page(withPhoneGate({
   },
 
   onUnload() {
+    this._photoSelection = null;
     this._stopPolling();
   },
 
@@ -41,6 +42,7 @@ Page(withPhoneGate({
   },
 
   onShow() {
+    this._applyPhotoSelection();
     // 回到前台时若任务仍在进行，恢复轮询
     if (this.data.phase === 'working' && this._taskId) {
       this._startPolling();
@@ -50,6 +52,17 @@ Page(withPhoneGate({
   onChoosePhoto() {
     // 压缩处理中禁止重复选图，避免并发压缩相互覆盖
     if (this.data.submitting || this._compressing) return;
+    const selection = {};
+    this._photoSelection = selection;
+    // 原生相机可能在页面恢复或手机号门禁复查完成前回调，先保留结果。
+    const complete = (apply) => {
+      if (this._photoSelection !== selection) return;
+      selection.apply = apply;
+      this._applyPhotoSelection();
+    };
+    const chosen = (file) => complete(() => { this._choosing = this._onPhotoChosen(file); });
+    const failed = (error) => complete(() => this._onChooseFail(error));
+
     // 基础库 <2.10.0 无 chooseMedia，降级 chooseImage
     if (typeof wx.chooseMedia !== 'function') {
       wx.chooseImage({
@@ -57,19 +70,18 @@ Page(withPhoneGate({
         sourceType: ['album', 'camera'],
         success: (res) => {
           const tempFilePath = res.tempFilePaths && res.tempFilePaths[0];
-          if (!tempFilePath) return;
           // chooseImage 不返回文件大小，补 getFileInfo 与 chooseMedia 路径对齐
-          if (typeof wx.getFileInfo !== 'function') {
-            this._choosing = this._onPhotoChosen({ tempFilePath });
+          if (!tempFilePath || typeof wx.getFileInfo !== 'function') {
+            chosen({ tempFilePath });
             return;
           }
           wx.getFileInfo({
             filePath: tempFilePath,
-            success: (info) => { this._choosing = this._onPhotoChosen({ tempFilePath, size: info.size }); },
-            fail: () => { this._choosing = this._onPhotoChosen({ tempFilePath }); }
+            success: (info) => chosen({ tempFilePath, size: info.size }),
+            fail: () => chosen({ tempFilePath })
           });
         },
-        fail: (err) => this._onChooseFail(err)
+        fail: failed
       });
       return;
     }
@@ -79,10 +91,17 @@ Page(withPhoneGate({
       sourceType: ['album', 'camera'],
       success: (res) => {
         const file = res.tempFiles && res.tempFiles[0];
-        this._choosing = this._onPhotoChosen(file && { tempFilePath: file.tempFilePath, size: file.size });
+        chosen(file);
       },
-      fail: (err) => this._onChooseFail(err)
+      fail: failed
     });
+  },
+
+  _applyPhotoSelection() {
+    const apply = this._photoSelection && this._photoSelection.apply;
+    if (!apply) return;
+    this._photoSelection = null;
+    apply();
   },
 
   // 选图成功统一入口：超限先客户端压缩（两级，见 utils/image-compress），仍超才拦截；通过则写入预览

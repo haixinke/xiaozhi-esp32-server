@@ -1,0 +1,7 @@
+# .worktreeinclude
+# 参考: https://orca.dev/docs/model/orca-yaml
+#
+# 新 worktree 创建时从主 checkout 复制本地密钥配置（xiaozhi-server 启动要求
+# data/.config.yaml 存在）。复制是私有拷贝，worktree 间的配置互不影响。
+# 密钥只存在于该被 ignore 的目录中，不会入库。
+main/xiaozhi-server/data

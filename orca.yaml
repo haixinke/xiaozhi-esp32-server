@@ -1,0 +1,11 @@
+# Orca worktree 配置
+# 参考: https://orca.dev/docs/model/orca-yaml
+#
+# 依赖目录采用链接共享：新 worktree 直接复用主 checkout 的 venv / node_modules，
+# 避免每次创建 worktree 重复安装依赖。注意各 worktree 共享同一份依赖，某分支
+# 升级依赖会影响其他 worktree。
+worktree:
+  sharedDirectories:
+    - main/xiaozhi-server/venv
+    - main/manager-web/node_modules
+    - main/egg-miniprogram/node_modules

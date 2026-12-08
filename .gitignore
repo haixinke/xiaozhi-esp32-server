@@ -217,6 +217,8 @@ sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2
 main/manager-mobile/env/.env.development
 
 # Knowledge graph outputs (regenerate with /graphify)；本地按需生成，不入库
+# 注意：尾部 /** 只匹配目录内容，Orca .worktreeinclude 判定要求目录本身被忽略，故两条都要
+**/graphify-out
 **/graphify-out/**
 
 # Visual companion mockups (transient)

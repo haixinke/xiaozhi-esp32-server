@@ -5,3 +5,7 @@
 # data/.config.yaml 存在）。复制是私有拷贝，worktree 间的配置互不影响。
 # 密钥只存在于该被 ignore 的目录中，不会入库。
 main/xiaozhi-server/data
+
+# graphify 代码知识图谱（gitignored 本地产物）。worktree 均从 egg-dev 创建，
+# 与主 checkout 同代码，图谱可直接复用；代码变更后跑 graphify update . 增量刷新。
+graphify-out

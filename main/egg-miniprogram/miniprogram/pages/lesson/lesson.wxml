@@ -1,1 +1,60 @@
-<view class="page"><nav-bar title="蛋前教育"></nav-bar><view class="content"><text class="kicker">LITTLE CLASS</text><text class="title">今天想教蛋宝宝什么？</text><text class="desc">你的选择会轻轻影响它破壳后的性格。</text><view class="options"><view wx:for="{{options}}" wx:key="value" class="option {{selected === item.value ? 'option--selected' : ''}}" data-value="{{item.value}}" bindtap="onSelect"><view class="icon">{{item.icon}}</view><text>{{item.value}}</text><text class="arrow">{{selected === item.value ? '✓' : '›'}}</text></view></view><view class="spacer"></view><button class="primary {{!selected ? 'primary--disabled' : ''}}" bindtap="onSubmit">开始今天的小课</button></view></view>
+<view class="page">
+  <nav-bar title="草地寻蛋"></nav-bar>
+  <view class="content">
+    <view class="heading">
+      <view class="heading-copy">
+        <text class="kicker">蛋宝宝的小小自然课</text>
+        <text class="title">去草地里，<text class="title-second">找五颗小惊喜。</text></text>
+        <text class="desc">轻点一块草地，让数字带你找到彩蛋。</text>
+      </view>
+      <view class="heading-art" aria-hidden="true">
+        <view class="sun"></view>
+        <view class="art-hill"></view>
+        <view class="egg egg--hero"><view class="egg-spot"></view></view>
+        <view class="art-sprout"></view>
+      </view>
+    </view>
+
+    <view class="scoreboard">
+      <view class="score"><text class="score-label">本局用时</text><text class="score-value">{{elapsedText}}</text></view>
+      <view class="score score--chances"><text class="score-label">剩余机会</text><view class="score-number"><text class="score-value {{remaining <= 3 ? 'score-value--low' : ''}}">{{remaining}}</text><text class="score-unit"> / 12</text></view></view>
+      <view class="score"><text class="score-label">最快纪录</text><text class="score-value score-value--best">{{bestText}}</text></view>
+    </view>
+
+    <view class="field-panel">
+      <view class="field-header"><text class="field-label">今日探索地</text><text class="field-meta">5 × 5 · 藏着 5 颗蛋</text></view>
+      <view class="field" aria-label="五行五列寻蛋草地">
+        <view wx:for="{{rows}}" wx:for-item="row" wx:key="index" class="field-row">
+          <button
+            wx:for="{{row.cells}}" wx:for-item="cell" wx:key="index"
+            class="cell {{cell.dug ? 'cell--dug' : ''}} {{cell.showEgg ? 'cell--egg' : ''}} {{cell.revealed ? 'cell--revealed' : ''}}"
+            data-index="{{cell.index}}" bindtap="onDig"
+            aria-label="第{{cell.index + 1}}格，{{cell.label}}"
+            disabled="{{status === 'won' || status === 'lost'}}"
+            hover-class="{{cell.dug ? 'none' : 'cell--pressed'}}" hover-stay-time="80"
+          >
+            <view wx:if="{{cell.showEgg}}" class="cell-content egg-content"><view class="egg egg--{{cell.index % 3}}"><view class="egg-spot"></view></view></view>
+            <view wx:elif="{{cell.dug}}" class="cell-content number-content"><text class="nearby nearby--{{cell.nearby}}">{{cell.numberText}}</text></view>
+            <view wx:else class="cell-content grass-content"><view class="grass"><view class="grass-blade"></view></view><view wx:if="{{cell.index % 7 === 0}}" class="tiny-flower"></view></view>
+          </button>
+        </view>
+      </view>
+      <view class="hint"><text class="hint-number">2</text><text class="hint-copy">数字提示周围 8 格的彩蛋数<text class="hint-detail">0 表示周围没有蛋 · 已找到的蛋也计入数字</text></text></view>
+    </view>
+
+    <view class="collection">
+      <view class="collection-label"><view><text class="collection-title">我的寻蛋篮</text><text class="collection-subtitle">一点点，把小惊喜装满</text></view><text class="collection-count">{{found}}<text class="collection-total"> / 5</text></text></view>
+      <view class="basket" aria-label="已收集{{found}}颗彩蛋">
+        <view wx:for="{{basket}}" wx:key="index" class="basket-slot {{item.filled ? 'basket-slot--filled' : ''}}"><view wx:if="{{item.filled}}" class="egg egg--{{item.index % 3}}"><view class="egg-spot"></view></view><view wx:else class="egg-outline"></view></view>
+      </view>
+    </view>
+
+    <view class="result result--{{status}}" aria-live="polite">
+      <text class="result-title">{{status === 'won' ? '五颗彩蛋，都找到啦！' : status === 'lost' ? '小惊喜们，都露面啦' : status === 'ready' ? '第一颗蛋，会藏在哪里呢？' : '跟着数字，再找找下一颗'}}</text>
+      <text class="result-desc">{{status === 'won' ? rewardMessage : status === 'lost' ? '这次机会用完啦。记住数字的秘密，再试一次。' : '一共 12 次机会，每次挖一格；重复点不扣机会。'}}</text>
+    </view>
+    <button wx:if="{{rewardState === 'error'}}" class="primary" bindtap="onClaimReward">重试领取奖励</button>
+    <button class="{{rewardState === 'error' ? 'secondary' : 'primary'}}" bindtap="onReplay" disabled="{{rewardState === 'loading'}}">{{status === 'won' || status === 'lost' ? '再去草地里找一找' : '重新开始这一局'}}<text class="button-arrow">↗</text></button>
+    <text class="footer-note">每天首次通关可领小课奖励 · 随时可以再玩</text>
+  </view>
+</view>

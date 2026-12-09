@@ -1,1 +1,7 @@
-{"usingComponents":{"nav-bar":"../../components/nav-bar/nav-bar"}}
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "草地寻蛋",
+  "usingComponents": {
+    "nav-bar": "../../components/nav-bar/nav-bar"
+  }
+}

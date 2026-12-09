@@ -150,3 +150,19 @@
 /* 游戏邀请：仅游戏类型名的胶囊按钮（对齐静态项目 app-button secondary-soft 变体） */
 .daily-note-letter__game { margin-top: 36rpx; max-width: 560rpx; min-height: 72rpx; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 10rpx 40rpx; border: 3rpx solid rgba(0,41,0,.24); border-radius: 999rpx; color: #002900; font-family: 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif; font-size: 30rpx; font-weight: 600; line-height: 1.3; }
 .daily-note-letter__game:active { opacity: .9; transform: scale(.98); }
+
+/* 初次相伴：透明触摸屏障保留完整房间，暖纸气泡指向真实目标。 */
+.home-guide-mask { position: fixed; z-index: 110; inset: 0; background: transparent; }
+.home-guide-bubble { position: absolute; display: flex; flex-direction: column; box-sizing: border-box; padding: 32rpx; border: 1rpx solid #E5E3DF; border-radius: 32rpx; background: #FFFDF8; box-shadow: 0 14rpx 42rpx rgba(43,55,39,.16); color: #002900; }
+.home-guide-content { min-height: 0; flex: 1; }
+.home-guide-eyebrow { display: block; color: #54632C; font-size: 22rpx; line-height: 1.5; }
+.home-guide-title { display: block; margin-top: 10rpx; font-size: 32rpx; font-weight: 600; line-height: 1.4; }
+.home-guide-copy { display: block; margin-top: 14rpx; color: #5C5C5C; font-size: 26rpx; line-height: 1.7; }
+.home-guide-actions { display: flex; justify-content: flex-end; align-items: center; gap: 16rpx; margin-top: 20rpx; }
+.home-guide-skip, .home-guide-next { min-height: 88rpx; margin: 0; padding: 0 30rpx; border-radius: 999rpx; font-size: 26rpx; line-height: 88rpx; }
+.home-guide-skip { color: #5C5C5C; background: transparent; }
+.home-guide-next { color: #FFF; background: #002900; font-weight: 600; }
+.home-guide-skip::after, .home-guide-next::after { border: 0; }
+.home-guide-arrow { position: absolute; width: 16px; height: 16px; background: #FFFDF8; transform: translateX(-50%) rotate(45deg); }
+.home-guide-arrow--up { top: -9px; border-top: 1rpx solid #E5E3DF; border-left: 1rpx solid #E5E3DF; }
+.home-guide-arrow--down { bottom: -9px; border-bottom: 1rpx solid #E5E3DF; border-right: 1rpx solid #E5E3DF; }

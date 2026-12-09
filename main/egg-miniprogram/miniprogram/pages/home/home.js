@@ -58,6 +58,13 @@ const DAILY_NOTE_LETTER_SOUND_SRC = '/assets/ui/3d-actions/letter-arrival.mp3';
 const DAILY_NOTE_SOUND_DELAY_MS = 450;
 const DAILY_NOTE_ARRIVAL_DURATION_MS = 1050;
 
+const HOME_GUIDE_KEY = 'home-adoption-guide-v1:';
+const HOME_GUIDE_STEPS = [
+  { title: '先和蛋宝宝打个招呼', copy: '轻触蛋壳，它会回应你；长按贴贴，把温暖传给它。' },
+  { title: '一起做点喜欢的事', copy: '在这里许愿、上早教班、画画，每天都能多一点陪伴。' },
+  { title: '每一次陪伴，都让相见更近', copy: '多和蛋宝宝互动，可以加速破壳。慢慢来，它会记得你的温暖。' }
+];
+
 const COMPANION_ACTIONS = [
   { key: 'wish', title: '许愿池', icon: INTERACTION_ICONS.wish },
   { key: 'learn', title: '早教班', icon: INTERACTION_ICONS.learn },
@@ -87,6 +94,13 @@ const SCENE_TESTER_OPTIONS = [{ key: 'auto', label: '实时环境' }].concat(
 
 Page({
   data: {
+    homeGuideVisible: false,
+    homeGuideStep: 0,
+    homeGuideTitle: '',
+    homeGuideCopy: '',
+    homeGuideStyle: '',
+    homeGuideArrowStyle: '',
+    homeGuideArrow: '',
     pet: null,
     // 多宠物列表：按领养时间正序（先领的在最上，index 0 为默认展示）；只有一只时与单宠物现状完全一致
     pets: [],
@@ -265,6 +279,125 @@ Page({
       .catch(() => {});
   },
 
+  homeGuideIdentity() {
+    const session = auth.getSession();
+    return session && session.userId != null ? String(session.userId) : '';
+  },
+
+  canShowHomeGuide() {
+    const d = this.data;
+    return !!(this.homeGuideIdentity() && d.authChecked && !d.petRestoreLoading && !d.petRestoreError
+      && d.pet && d.pet.hatchStatus === 'EGG' && ['waiting', 'hatching', 'soon'].includes(d.stage)
+      && !this._iconPageInactive && !this._petSwitching && !d.hatching && !d.showNameSheet
+      && !d.showPhoneAuthorization && !d.doodleEditorVisible && !d.dailyWindowVisible
+      && !d.storyWindowVisible && !d.dailyNoteVisible && !d.sceneTesterOpen);
+  },
+
+  pauseHomeGuide() {
+    this._homeGuideRevision = (this._homeGuideRevision || 0) + 1;
+    this._homeGuideMeasuring = false;
+    if (this.data.homeGuideVisible) this.setData({ homeGuideVisible: false });
+  },
+
+  syncHomeGuide() {
+    const userId = this.homeGuideIdentity();
+    const petId = this.data.pet && String(this.data.pet.id);
+    if (this._homeGuideUser !== userId || this._homeGuidePet !== petId) {
+      this.pauseHomeGuide();
+      this._homeGuideUser = userId;
+      this._homeGuidePet = petId;
+      this._homeGuideDone = false;
+      this.setData({ homeGuideStep: 0 });
+    }
+    if (!this.canShowHomeGuide()) { this.pauseHomeGuide(); return; }
+    if (this._homeGuideDone || this.data.homeGuideVisible || this._homeGuideMeasuring) return;
+    try {
+      if (wx.getStorageSync(HOME_GUIDE_KEY + encodeURIComponent(userId)) === true) return;
+    } catch (_error) { return; }
+    this._homeGuideMeasuring = true;
+    const revision = this._homeGuideRevision;
+    const step = this.data.homeGuideStep;
+    const valid = () => this._homeGuideRevision === revision && this.homeGuideIdentity() === userId
+      && this.data.pet && String(this.data.pet.id) === petId && this.canShowHomeGuide()
+      && this.data.homeGuideStep === step;
+    const measure = () => {
+      if (!valid()) return;
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+      const width = info.windowWidth;
+      const height = info.windowHeight;
+      const safeTop = Math.max(info.statusBarHeight || 0, info.safeArea ? info.safeArea.top : 0) + 12;
+      const safeBottom = Math.min(height, info.safeArea ? info.safeArea.bottom : height) - 12;
+      const apply = (target) => {
+        if (!valid()) return;
+        if (step < 2 && (!target || !(target.width > 0) || !(target.height > 0))) {
+          this._homeGuideMeasuring = false;
+          return;
+        }
+        const content = HOME_GUIDE_STEPS[step];
+        this.setData({ homeGuideTitle: content.title, homeGuideCopy: content.copy,
+          homeGuideVisible: true, homeGuideArrow: '',
+          homeGuideStyle: `left:16px;top:${safeTop}px;width:${width - 32}px;max-height:${safeBottom - safeTop}px;visibility:hidden;` }, () => {
+          wx.createSelectorQuery().in(this).select('.home-guide-bubble').boundingClientRect((bubble) => {
+            if (!valid()) return;
+            this._homeGuideMeasuring = false;
+            if (!bubble || !bubble.height) { this.pauseHomeGuide(); return; }
+            const bubbleHeight = bubble.height;
+            let top = (safeTop + safeBottom - bubbleHeight) / 2;
+            let arrow = '';
+            let center = width / 2;
+            if (target) {
+              center = Math.max(40, Math.min(width - 40, target.left + target.width / 2));
+              const below = target.top + target.height + 14;
+              if (step === 0 && below + bubbleHeight <= safeBottom) {
+                top = below;
+                arrow = 'up';
+              } else {
+                top = target.top - bubbleHeight - 14;
+                arrow = 'down';
+              }
+            }
+            top = Math.max(safeTop, Math.min(safeBottom - bubbleHeight, top));
+            this.setData({ homeGuideStyle: `left:16px;top:${top}px;width:${width - 32}px;max-height:${safeBottom - safeTop}px;`,
+              homeGuideArrow: arrow, homeGuideArrowStyle: `left:${center - 16}px;` });
+          }).exec();
+        });
+      };
+      if (step === 2) { apply(null); return; }
+      const scope = step === 0 && typeof this.selectComponent === 'function'
+        ? this.selectComponent('#home-incubation-scene') : this;
+      if (!scope || (step === 0 && scope === this) || !wx.createSelectorQuery) {
+        this._homeGuideMeasuring = false;
+        return;
+      }
+      wx.createSelectorQuery().in(scope).select(step === 0 ? '.egg' : '.companion-primary-dock')
+        .boundingClientRect(apply).exec();
+    };
+    if (wx.nextTick) wx.nextTick(measure);
+    else Promise.resolve().then(measure);
+  },
+
+  onHomeGuideNext() {
+    if (!this.data.homeGuideVisible || !this.canShowHomeGuide()
+      || this.homeGuideIdentity() !== this._homeGuideUser) { this.syncHomeGuide(); return; }
+    if (this.data.homeGuideStep === 2) { this.onHomeGuideFinish(); return; }
+    this.pauseHomeGuide();
+    this.setData({ homeGuideStep: this.data.homeGuideStep + 1 });
+    this.syncHomeGuide();
+  },
+
+  onHomeGuideFinish() {
+    if (!this.data.homeGuideVisible || !this.canShowHomeGuide()
+      || this.homeGuideIdentity() !== this._homeGuideUser) { this.syncHomeGuide(); return; }
+    try { wx.setStorageSync(HOME_GUIDE_KEY + encodeURIComponent(this._homeGuideUser), true); } catch (_error) {}
+    this._homeGuideDone = true;
+    this.pauseHomeGuide();
+  },
+
+  onResize() {
+    this.pauseHomeGuide();
+    this.syncHomeGuide();
+  },
+
   // 左上角布局指标：名字药丸顶部对齐微信胶囊下沿；时钟位置由 incubation-scene 组件自行推导
   configureLayoutMetrics() {
     try {
@@ -282,6 +415,7 @@ Page({
 
   // 自定义悬浮 tabBar：未破壳、破壳视频与命名弹层期间隐藏，其余时间显示当前为「蛋宝宝」
   syncTabBar() {
+    this.syncHomeGuide();
     if (typeof this.getTabBar !== 'function') return;
     const tabBar = this.getTabBar();
     // 百宝箱仅对当前已破壳宠物开放；未破壳（含尚无宠物）连同孵化/命名等弹层期间一并隐藏整个 tabBar，避免遮挡与误触
@@ -296,6 +430,7 @@ Page({
   onHide() {
     // 下载仍可完成并存入缓存，但隐藏页面不接收过期回调。
     this._iconPageInactive = true;
+    this.pauseHomeGuide();
     this._chatIconRequestId = (this._chatIconRequestId || 0) + 1;
     // 自定义 tabBar 不触发组件 pageLifetimes，由首页主动收起浮窗。
     const tabBar = typeof this.getTabBar === 'function' && this.getTabBar();
@@ -310,6 +445,7 @@ Page({
 
   onUnload() {
     this._iconPageInactive = true;
+    this.pauseHomeGuide();
     this._chatIconRequestId = (this._chatIconRequestId || 0) + 1;
     this.clearEnvironmentTimer();
     this.clearStoryTimer();
@@ -468,6 +604,7 @@ Page({
 
   onDailyNoteClose() {
     this.setData({ dailyNoteVisible: false, dailyNoteAwardedStars: 0, dailyNoteSnapshot: null });
+    this.syncHomeGuide();
   },
 
   // 游戏邀请先按分类分流：外部游戏进 webview 页打开运营配置的 H5，不产生扣费/计次（本分支不调用任何游戏接口）；
@@ -556,6 +693,7 @@ Page({
     this.refreshStoryState(this.data.showPhoneAuthorization ? 'empty' : stage);
     // 破壳前未命名时自动弹出命名框，引导用户给蛋宝宝起名
     if (!this.data.showPhoneAuthorization) this.maybePromptPetName(pet, stage);
+    this.syncHomeGuide();
   },
 
   // 门槛属于账号：切到另一只孵化中的蛋，也不能绕过已经破壳后的绑定要求。
@@ -1212,7 +1350,7 @@ Page({
     if (this._petSwitching || this.data.pets.length < 2) return false;
     // 弹层与破壳视频打开期间不响应换宠，避免遮罩下手势穿透
     return !(this.data.showPhoneAuthorization || this.data.showNameSheet || this.data.doodleEditorVisible
-      || this.data.dailyWindowVisible || this.data.storyWindowVisible || this.data.hatching);
+      || this.data.dailyWindowVisible || this.data.storyWindowVisible || this.data.hatching || this.data.homeGuideVisible);
   },
 
   // 点指示点换宠（方案D）：手势之外的保底切换入口。与手势换宠共用 canSwitchPet 闸门
@@ -1237,6 +1375,7 @@ Page({
     const pet = petStore.selectPet(target.id);
     if (!pet) return;
     this._petSwitching = true;
+    this.pauseHomeGuide();
     this.setData({ petSwitchStyle: 'opacity:0;' });
     this.prefetchPetAssets(pet).then(() => {
       const snapshot = petStore.getPetSnapshot();
@@ -1246,6 +1385,7 @@ Page({
       setTimeout(() => {
         this._petSwitching = false;
         this.setData({ petSwitchStyle: '' });
+        this.syncHomeGuide();
       }, PET_SWITCH_FADE_IN_MS);
     });
   },
@@ -1286,6 +1426,7 @@ Page({
       const pet = this.data.pet;
       const initialOperations = (pet && petStore.getDoodleShell(pet.id)) || [];
       this.setData({ doodleEditorVisible: true, doodleInitialOperations: initialOperations });
+      this.syncHomeGuide();
       return;
     }
     const routes = { wish: '/pages/wish/wish', learn: '/pages/lesson/lesson' };
@@ -1306,7 +1447,10 @@ Page({
     this.setData({ eggArtUrl: detail.artUrl });
   },
 
-  onDoodleEditorClose() { this.setData({ doodleEditorVisible: false }); },
+  onDoodleEditorClose() {
+    this.setData({ doodleEditorVisible: false });
+    this.syncHomeGuide();
+  },
 
   // 点击左上角名字药丸：打开命名弹层
   onPetNameTap() {

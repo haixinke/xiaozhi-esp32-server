@@ -13,6 +13,10 @@ const originalSetInterval = global.setInterval;
 const originalClearInterval = global.clearInterval;
 const originalGetApp = global.getApp;
 
+let guideStorage = {};
+let guideDeferred = [];
+let guideDefer = false;
+let guideSelectors = [];
 let pageConfig;
 let cachedSession = null;
 let cachedExpired = false;
@@ -365,6 +369,8 @@ Module._load = function (request, parent, isMain) {
 global.Page = (config) => { pageConfig = config; };
 global.getApp = () => app;
 global.wx = {
+  getStorageSync(key) { return guideStorage[key]; },
+  setStorageSync(key, value) { guideStorage[key] = value; },
   navigateTo({ url }) { navigatedTo = url; },
   reLaunch({ url }) { relaunchedTo = url; },
   showTabBar() { showTabBarCalls += 1; },
@@ -378,8 +384,13 @@ global.wx = {
   createSelectorQuery() {
     return {
       in() { return this; },
-      select() { return this; },
-      boundingClientRect(callback) { callback(selectorRect); return this; },
+      select(selector) { this.selector = selector; guideSelectors.push(selector); return this; },
+      boundingClientRect(callback) {
+        const rect = this.selector === '.home-guide-bubble' ? { height: 196 } : selectorRect;
+        if (guideDefer) guideDeferred.push(() => callback(rect));
+        else callback(rect);
+        return this;
+      },
       exec() {}
     };
   }
@@ -415,6 +426,10 @@ function makePage() {
 }
 
 function resetScenario() {
+  guideStorage = {};
+  guideDeferred = [];
+  guideDefer = false;
+  guideSelectors = [];
   deferPetIcons = false;
   petIconCallbacks = [];
   cachedSession = null;
@@ -1971,6 +1986,143 @@ async function run() {
   repeatPage.onDailyNoteGameTap();
   assert.strictEqual(navigatedTo, null, 'unimplemented internal game does not navigate');
   assert.strictEqual(toastTitle, '敬请期待', 'unimplemented internal game keeps the coming-soon prompt');
+
+  // 初次相伴：命名优先、真实组件目标、三步完成与账号隔离。
+  resetScenario();
+  cachedSession = { userId: 'guide-a', token: 'must-not-store', openid: 'must-not-store' };
+  requirePetStage('waiting', { name: '' });
+  let guide = makePage();
+  guide.selectComponent = (selector) => {
+    assert.strictEqual(selector, '#home-incubation-scene');
+    return { id: 'scene-scope' };
+  };
+  guide.setData({ authChecked: true, pets: [storedPet] });
+  guide.renderPet(storedPet);
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideVisible, false, 'naming must take priority');
+  guide.onCloseNameSheet();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideVisible, true);
+  assert.ok(guideSelectors.includes('.egg'), 'measure egg inside the scene component');
+  assert.strictEqual(guide.data.homeGuideArrow, 'up');
+  assert.ok(guide.data.homeGuideArrowStyle.includes('249px'), 'arrow uses the measured target center');
+  guide.onHomeGuideNext();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideStep, 1);
+  assert.ok(guideSelectors.includes('.companion-primary-dock'));
+  assert.strictEqual(guide.data.homeGuideArrow, 'down');
+  guide.onHomeGuideNext();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideStep, 2);
+  assert.strictEqual(guide.data.homeGuideArrow, '', 'centered final step has no arrow');
+  guide.onHomeGuideNext();
+  assert.deepStrictEqual(guideStorage, { 'home-adoption-guide-v1:guide-a': true });
+  assert.strictEqual(guide.data.homeGuideVisible, false);
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideVisible, false);
+  const reopenedGuide = makePage();
+  reopenedGuide.selectComponent = () => ({});
+  reopenedGuide.setData({ authChecked: true, petRestoreLoading: false, pet: storedPet, stage: 'waiting' });
+  reopenedGuide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(reopenedGuide.data.homeGuideVisible, false, 'completion survives a fresh page instance');
+  cachedSession = { userId: 'guide-b' };
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideStep, 0);
+  assert.strictEqual(guide.data.homeGuideVisible, true, 'another account gets its own guide');
+  guide.onHomeGuideFinish();
+  assert.strictEqual(guideStorage['home-adoption-guide-v1:guide-b'], true, 'skip persists completion');
+
+  resetScenario();
+  cachedSession = { userId: 'guide-life' };
+  requirePetStage('soon');
+  guide = makePage();
+  guide.selectComponent = () => ({});
+  guide.setData({ authChecked: true, pets: [storedPet] });
+  guide.renderPet(storedPet);
+  await flushPageTasks();
+  guide.onHomeGuideNext();
+  await flushPageTasks();
+  guide.onHide();
+  assert.strictEqual(guide.data.homeGuideVisible, false);
+  assert.deepStrictEqual(guideStorage, {}, 'hiding must not mark guide complete');
+  guide._iconPageInactive = false;
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideStep, 1, 'resume unfinished step on same pet');
+  assert.strictEqual(guide.data.homeGuideVisible, true);
+  for (const flag of ['showPhoneAuthorization', 'showNameSheet', 'doodleEditorVisible', 'dailyWindowVisible', 'storyWindowVisible', 'dailyNoteVisible', 'hatching']) {
+    guide.setData({ [flag]: true });
+    guide.syncHomeGuide();
+    assert.strictEqual(guide.data.homeGuideVisible, false, flag + ' blocks the guide');
+    guide.setData({ [flag]: false });
+    guide.syncHomeGuide();
+    await flushPageTasks();
+    assert.strictEqual(guide.data.homeGuideVisible, true, flag + ' closing resumes the guide');
+  }
+  guide.setData({ stage: 'ready' });
+  guide.syncHomeGuide();
+  assert.strictEqual(guide.data.homeGuideVisible, false, 'ready must never be covered');
+  guide.setData({ stage: 'hatched', pet: { ...storedPet, hatchStatus: 'HATCHED' } });
+  guide.syncHomeGuide();
+  assert.strictEqual(guide.data.homeGuideVisible, false);
+  guide.setData({ stage: 'waiting', pet: { ...storedPet, id: 'other-egg' } });
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideStep, 0, 'switching pet remeasures from the first target');
+  assert.strictEqual(guide.data.homeGuideVisible, true);
+  cachedSession = null;
+  guide.onHomeGuideFinish();
+  assert.deepStrictEqual(guideStorage, {}, 'stale account cannot persist completion');
+  assert.strictEqual(guide.data.homeGuideVisible, false);
+
+  resetScenario();
+  cachedSession = { userId: 'old-account' };
+  requirePetStage('waiting');
+  guide = makePage();
+  guide.selectComponent = () => ({});
+  guide.setData({ authChecked: true, petRestoreLoading: false, pet: storedPet, stage: 'waiting' });
+  guideDefer = true;
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  cachedSession = { userId: 'new-account' };
+  guideDeferred.splice(0).forEach((callback) => callback());
+  assert.strictEqual(guide.data.homeGuideVisible, false, 'old account geometry must not reveal guide');
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  guide.onHide();
+  guideDeferred.splice(0).forEach((callback) => callback());
+  assert.strictEqual(guide.data.homeGuideVisible, false, 'late measurements cannot reopen hidden page');
+
+  resetScenario();
+  cachedSession = { userId: 'small-screen' };
+  requirePetStage('waiting');
+  guide = makePage();
+  guide.selectComponent = () => ({});
+  guide.setData({ authChecked: true, petRestoreLoading: false, pet: storedPet, stage: 'waiting' });
+  const getWindowInfo = wx.getWindowInfo;
+  wx.getWindowInfo = () => ({ windowWidth: 320, windowHeight: 480, statusBarHeight: 24, safeArea: { top: 24, bottom: 460 } });
+  selectorRect = { left: 56, top: 220, width: 208, height: 208 };
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideArrow, 'down', 'small screen places bubble above egg');
+  assert.ok(guide.data.homeGuideStyle.includes('top:36px'), 'bubble stays below status safe area');
+  assert.ok(guide.data.homeGuideStyle.includes('width:288px'), 'bubble fits narrow screen');
+  guide.onResize();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideVisible, true, 'resize remeasures visible guide');
+  guide.pauseHomeGuide();
+  selectorRect = null;
+  guide.syncHomeGuide();
+  await flushPageTasks();
+  assert.strictEqual(guide.data.homeGuideVisible, false, 'missing egg never falls back to a fake target');
+  wx.getWindowInfo = getWindowInfo;
+  const guideMask = homeTemplate.match(/<view[^>]*class="home-guide-mask"[^>]*>/)[0];
+  assert.ok(guideMask.includes('catchtouchmove="noop"'), 'transparent mask intercepts switching gestures');
+  assert.ok(!/catchtouch(?:start|end|cancel)=/.test(guideMask), 'mask must not cancel child button taps');
+  assert.ok(homeTemplate.includes("homeGuideStep === 2 ? '知道了' : '下一步'"));
 
   console.log('home.test.js: ALL PASS');
 }

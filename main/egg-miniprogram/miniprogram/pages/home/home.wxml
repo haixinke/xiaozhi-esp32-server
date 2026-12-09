@@ -53,6 +53,7 @@
         <view class="egg-zone egg-zone--incubating">
           <view wx:if="{{feedback}}" class="feedback-bubble feedback-bubble--incubating" style="top:{{nameTopPx}}px;" catchtap="noop">{{feedback}}</view>
           <incubation-scene
+            id="home-incubation-scene"
             environment="{{environment}}"
             egg-art-url="{{eggArtUrl}}"
             lamp-on="{{lampOn}}"
@@ -174,6 +175,21 @@
       <text class="phone-auth-copy">用于保障你的蛋宝宝账号安全。</text>
       <button class="primary-button" open-type="getPhoneNumber" loading="{{authorizingPhone}}" disabled="{{authorizingPhone}}" bindgetphonenumber="onAuthorizePhone">授权手机号并继续</button>
       <button class="phone-auth-cancel" bindtap="onPhonePrivacy">查看隐私政策</button>
+    </view>
+  </view>
+
+  <view wx:if="{{homeGuideVisible && !showNameSheet && !showPhoneAuthorization && !doodleEditorVisible && !dailyWindowVisible && !storyWindowVisible && !dailyNoteVisible && !hatching && pet.hatchStatus === 'EGG' && stage !== 'ready'}}" class="home-guide-mask" catchtap="noop" catchtouchmove="noop">
+    <view class="home-guide-bubble" style="{{homeGuideStyle}}" aria-role="dialog" aria-label="{{homeGuideTitle}}" catchtap="noop">
+      <view wx:if="{{homeGuideArrow}}" class="home-guide-arrow home-guide-arrow--{{homeGuideArrow}}" style="{{homeGuideArrowStyle}}"></view>
+      <scroll-view class="home-guide-content" scroll-y="true">
+        <text class="home-guide-eyebrow">初次相伴 · {{homeGuideStep + 1}} / 3</text>
+        <text class="home-guide-title">{{homeGuideTitle}}</text>
+        <text class="home-guide-copy">{{homeGuideCopy}}</text>
+        <view class="home-guide-actions">
+          <button class="home-guide-skip" catchtap="onHomeGuideFinish">跳过</button>
+          <button class="home-guide-next" catchtap="onHomeGuideNext">{{homeGuideStep === 2 ? '知道了' : '下一步'}}</button>
+        </view>
+      </scroll-view>
     </view>
   </view>
 

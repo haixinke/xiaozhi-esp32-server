@@ -227,6 +227,11 @@ main/manager-mobile/env/.env.development
 # Claude worktrees
 .worktrees/
 
+# Orca worktree 共享依赖目录：worktree 里是指向主仓库的符号链接，
+# 上方带尾斜杠的 node_modules/ 、venv/ 规则不匹配符号链接，故单独列出（不带斜杠）
+main/egg-miniprogram/node_modules
+main/xiaozhi-server/venv
+
 # 蛋宝宝静态 UI 参考项目（不入库）
 main/eggbabe-miniprogram/
 

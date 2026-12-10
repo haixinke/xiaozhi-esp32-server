@@ -162,6 +162,14 @@ function page() {
   assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrl)}`],
     'url with surrounding whitespace navigates with the trimmed address');
 
+  // 草地寻蛋：破壳后从活动入口以纯玩模式打开同一游戏页，携带 scene=play
+  gamesResponse = async () => [{ id: 15, gameType: 'GRASS_FIND_EGG', gameTypeName: '草地寻蛋', gameCategory: 'INTERNAL', earnStars: 0, consumeStars: 0 }];
+  await view.refresh();
+  assert.strictEqual(view.data.playable[0].ctaText, '去玩', 'grass find egg is free: 去玩 label');
+  view.onTapRow({ currentTarget: { dataset: { id: 15 } } });
+  assert.deepStrictEqual(calls.at(-1), ['navigate', '/pages/lesson/lesson?scene=play'],
+    'grass find egg opens the game page in play-only mode');
+
   gamesResponse = async () => [{ id: 4, gameType: 'NEW_GAME' }];
   await view.refresh();
   view.onTapRow({ currentTarget: { dataset: { id: '4' } } });

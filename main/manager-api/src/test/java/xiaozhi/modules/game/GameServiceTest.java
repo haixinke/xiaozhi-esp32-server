@@ -661,12 +661,12 @@ class GameServiceTest {
     }
 
     @Test
-    @DisplayName("save 内置原生类型（一起画/听你说）保存为外部游戏：拒绝")
+    @DisplayName("save 内置原生类型（一起画/听你说/草地寻蛋）保存为外部游戏：拒绝")
     void save_reservedNativeTypeAsExternal_rejected() {
-        // 一起画/听你说走小程序原生页面，不能改为外部链接跳转，保护存量体验。
+        // 一起画/听你说/草地寻蛋走小程序原生页面，不能改为外部链接跳转，保护存量体验。
         // 此处引用真实类型 code 是保护契约而非硬编码业务数据：生产常量 INTERNAL_ONLY_GAME_TYPES
-        // 本就写死这两个 code；且拒绝发生在保存前，两个类型不会因此落库
-        for (String reservedType : List.of("DRAW_TOGETHER", "LISTEN_TO_YOU")) {
+        // 本就写死这几个 code；且拒绝发生在保存前，这些类型不会因此落库
+        for (String reservedType : List.of("DRAW_TOGETHER", "LISTEN_TO_YOU", "GRASS_FIND_EGG")) {
             GameDTO dto = validExternalDTO();
             dto.setGameType(reservedType);
             assertThatThrownBy(() -> gameService.save(dto))

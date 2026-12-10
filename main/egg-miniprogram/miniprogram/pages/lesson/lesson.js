@@ -8,12 +8,24 @@ function accountId() {
   return session && session.userId !== undefined ? String(session.userId) : null;
 }
 
+// 页脚说明：奖励模式提示每日小课奖励；纯玩模式不承诺任何奖励。
+const FOOTER_REWARD = '每天首次通关可领小课奖励 · 随时可以再玩';
+const FOOTER_PLAY = '随时可以再玩一局';
+// 纯玩模式的胜利文案：无奖励消息可用，只给纯胜利反馈，且不与结果标题重复。
+const PLAY_WIN_MESSAGE = '随时可以再来一局，试试能不能更快。';
+
 Page(withPhoneGate({
   data: {
     cells: [], rows: [], basket: [], status: 'ready', remaining: 12, found: 0,
-    elapsedText: '00:00', bestText: '--:--', rewardState: '', rewardMessage: ''
+    elapsedText: '00:00', bestText: '--:--', rewardState: '', rewardMessage: '',
+    playOnly: false, footerText: FOOTER_REWARD
   },
-  onLoad() {
+  onLoad(options) {
+    // 页面参数 scene=play 表示纯玩模式（破壳后活动入口进入）；
+    // 无参数为孵化期奖励模式，行为保持不变。
+    const playOnly = !!(options && options.scene === 'play');
+    // setData 同步更新 this.data，后续逻辑统一读取 data.playOnly，避免双份状态。
+    this.setData({ playOnly, footerText: playOnly ? FOOTER_PLAY : FOOTER_REWARD });
     this._accountId = accountId();
     const pet = petStore.getPet();
     this._petId = pet ? String(pet.id) : null;
@@ -103,10 +115,18 @@ Page(withPhoneGate({
           try { wx.setStorageSync(this._bestKey, this._best); } catch (_error) { /* 不影响奖励领取。 */ }
         }
       }
+      // 纪录在两种模式下共用同一账号级 key，破壳前后连续保留。
+      if (this.data.playOnly) {
+        // 纯玩模式：只记录最快时间，不触碰孵化奖励与星星结算。
+        this.setData({ rewardMessage: PLAY_WIN_MESSAGE });
+        return;
+      }
       this.onClaimReward();
     }
   },
   async onClaimReward() {
+    // 纯玩模式入口防御：不调用孵化动作奖励接口。
+    if (this.data.playOnly) return;
     if (!this._game || this._game.status !== 'won' ||
         ['loading', 'done'].includes(this.data.rewardState)) return;
     const pet = petStore.getPet();

@@ -44,10 +44,10 @@ public class GameServiceImpl extends BaseServiceImpl<GameDao, GameEntity> implem
     private final SysDictDataService sysDictDataService;
 
     /**
-     * 原生保留类型：一起画与听你说走小程序原生页面及局次结算，
+     * 原生保留类型：一起画、听你说与草地寻蛋走小程序原生页面，
      * 只允许配置为内部游戏，防止被改为外部链接跳转后破坏存量体验
      */
-    private static final Set<String> INTERNAL_ONLY_GAME_TYPES = Set.of("DRAW_TOGETHER", "LISTEN_TO_YOU");
+    private static final Set<String> INTERNAL_ONLY_GAME_TYPES = Set.of("DRAW_TOGETHER", "LISTEN_TO_YOU", "GRASS_FIND_EGG");
 
     @Override
     public PageData<GameVO> page(Map<String, Object> params) {
@@ -253,7 +253,7 @@ public class GameServiceImpl extends BaseServiceImpl<GameDao, GameEntity> implem
      * 校验游戏分类取值合法，并按分类应用外部游戏的完整规则：
      * 外部游戏必须携带合法的 HTTPS 跳转链接（保留查询参数与锚点，落库存储去除首尾空白后的地址），
      * 且星星奖励、扣费、每日上限必须均为 0（外部 H5 不走蛋宝宝结算，违规写入一律拒绝而非静默清零）；
-     * 一起画/听你说为原生保留类型，只允许内部游戏。
+     * 一起画/听你说/草地寻蛋为原生保留类型，只允许内部游戏。
      */
     private void validateCategory(GameDTO dto) {
         if (!GameCategoryEnum.codes().contains(dto.getGameCategory())) {
@@ -262,7 +262,7 @@ public class GameServiceImpl extends BaseServiceImpl<GameDao, GameEntity> implem
 
         boolean external = GameCategoryEnum.EXTERNAL.name().equals(dto.getGameCategory());
 
-        // 原生保留类型保护：一起画/听你说仅允许内部游戏
+        // 原生保留类型保护：一起画/听你说/草地寻蛋仅允许内部游戏
         if (external && INTERNAL_ONLY_GAME_TYPES.contains(dto.getGameType())) {
             throw new RenException(ErrorCode.GAME_RESERVED_TYPE_INTERNAL_ONLY);
         }

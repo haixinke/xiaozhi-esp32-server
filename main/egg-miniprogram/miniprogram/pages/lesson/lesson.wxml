@@ -53,8 +53,8 @@
       <text class="result-title">{{status === 'won' ? '五颗彩蛋，都找到啦！' : status === 'lost' ? '小惊喜们，都露面啦' : status === 'ready' ? '第一颗蛋，会藏在哪里呢？' : '跟着数字，再找找下一颗'}}</text>
       <text class="result-desc">{{status === 'won' ? rewardMessage : status === 'lost' ? '这次机会用完啦。记住数字的秘密，再试一次。' : '一共 12 次机会，每次挖一格；重复点不扣机会。'}}</text>
     </view>
-    <button wx:if="{{rewardState === 'error'}}" class="primary" bindtap="onClaimReward">重试领取奖励</button>
+    <button wx:if="{{!playOnly && rewardState === 'error'}}" class="primary" bindtap="onClaimReward">重试领取奖励</button>
     <button class="{{rewardState === 'error' ? 'secondary' : 'primary'}}" bindtap="onReplay" disabled="{{rewardState === 'loading'}}">{{status === 'won' || status === 'lost' ? '再去草地里找一找' : '重新开始这一局'}}<text class="button-arrow">↗</text></button>
-    <text class="footer-note">每天首次通关可领小课奖励 · 随时可以再玩</text>
+    <text class="footer-note">{{footerText}}</text>
   </view>
 </view>

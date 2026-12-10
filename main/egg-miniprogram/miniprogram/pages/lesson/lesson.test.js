@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const game = require('../../utils/lesson-game');
 
-function setup(storage = new Map()) {
+function setup(storage = new Map(), loadOptions = {}) {
   let definition;
   let now = 0;
   let userId = 'account-a';
@@ -32,7 +32,7 @@ function setup(storage = new Map()) {
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'lesson.js'), 'utf8'), context);
   const page = { ...definition, data: JSON.parse(JSON.stringify(definition.data)), setData(value) { Object.assign(this.data, value); } };
-  page.onLoad();
+  page.onLoad(loadOptions);
   page.onShow();
   const click = (index) => page.onDig({ currentTarget: { dataset: { index } } });
   const win = () => {
@@ -155,4 +155,44 @@ test('失败仅揭晓未收集蛋，不领奖，可无限重新开始且不把�
   for (let i = 0; i < 10; i += 1) env.page.onReplay();
   assert.equal(env.page.data.remaining, 12);
   assert.ok(env.page.data.cells.every((cell) => !cell.showEgg && !cell.dug));
+});
+
+test('scene=play 纯玩模式通关不领奖励、页脚为纯玩文案、无奖励按钮', async () => {
+  const env = setup(new Map(), { scene: 'play' });
+  assert.equal(env.page.data.playOnly, true);
+  assert.doesNotMatch(env.page.data.footerText, /小课奖励/, '纯玩模式页脚不承诺奖励');
+  env.win();
+  await settle();
+  assert.equal(env.page.data.status, 'won');
+  assert.equal(env.calls.length, 0, '纯玩模式通关不得调用 completeLesson');
+  assert.equal(env.page.data.rewardState, '', '纯玩模式不进入奖励领取状态');
+  assert.ok(env.page.data.rewardMessage.length > 0, '胜利文案不得为空串');
+  assert.doesNotMatch(env.page.data.rewardMessage, /奖励|加速/);
+  // 入口防御：即使外部直接触发领取，纯玩模式也必须短路
+  await env.page.onClaimReward();
+  assert.equal(env.calls.length, 0);
+});
+
+test('无 scene 参数（孵化期回归）通关仍领取每日奖励，页脚为奖励文案', async () => {
+  const env = setup();
+  assert.equal(env.page.data.playOnly, false);
+  assert.match(env.page.data.footerText, /每天首次通关可领小课奖励/);
+  env.win();
+  await settle();
+  assert.equal(env.calls.length, 1, '孵化期通关必须恰好领取一次奖励');
+  assert.equal(env.calls[0].value, '草地寻蛋');
+  assert.equal(env.page.data.rewardState, 'done');
+});
+
+test('纯玩模式仍按账号读写本机最快纪录', async () => {
+  const env = setup(new Map(), { scene: 'play' });
+  const eggs = env.page._game.cells.filter((cell) => cell.egg);
+  env.click(eggs[0].index);
+  env.advance(4000);
+  for (const cell of eggs.slice(1)) env.click(cell.index);
+  await settle();
+  assert.equal(env.storage.get('eggbaby_lesson_best_account-a'), 4000);
+  assert.equal(env.page.data.bestText, '00:04');
+  const same = setup(env.storage);
+  assert.equal(same.page.data.bestText, '00:04', '破壳前后（模式切换）纪录连续');
 });

@@ -99,6 +99,14 @@ Page(withPhoneGate({
       openDrawing(petStore.getPetSnapshot().pet, 'activity');
       return;
     }
+    // 草地寻蛋是原生页面：以纯玩模式打开（不领孵化奖励、不结算星星），与孵化期共用游戏页。
+    if (game.gameType === 'GRASS_FIND_EGG') {
+      wx.navigateTo({
+        url: '/pages/lesson/lesson?scene=play',
+        fail: () => wx.showToast({ title: '暂时打不开，请稍后再试', icon: 'none' })
+      });
+      return;
+    }
     // 智控台可扩展类型；未接入的玩法保留展示，列表点击不参与星星结算。
     if (game.gameType !== 'LISTEN_TO_YOU') {
       wx.showToast({ title: '暂未开放', icon: 'none' });

@@ -247,5 +247,5 @@ main/games/
 # 本地 issue 跟踪（单人维护，不入库）
 .scratch/
 
-# Claude Code worktree 产物（sandcastle / 本地 worktree 运行时使用）
+# Claude Code worktree 产物（本地 worktree 运行时使用）
 .claude/worktrees/

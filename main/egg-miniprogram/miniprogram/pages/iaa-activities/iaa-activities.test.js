@@ -21,7 +21,7 @@ global.wx = {
 };
 Module._load = function (request, parent) {
   if (request === '../../utils/phone-gate') return { withPhoneGate: (definition) => definition };
-  if (request === '../../utils/pet-store') {
+  if (request === '../../utils/pet-store' || request === './pet-store') {
     return { getPetSnapshot: () => ({ pet: currentPet, pets: currentPet ? [currentPet, ...otherPets] : otherPets }) };
   }
   if (request === './request' && parent.filename.endsWith('-api.js')) {
@@ -114,8 +114,12 @@ function page() {
   view.onTapRow({ currentTarget: { dataset: { id: 3 } } });
   assert.deepStrictEqual(calls.at(-1), ['navigate', '/pages/listen/listen']);
 
-  // 外部游戏：进入 webview 页并完整还原目标地址（查询参数与锚点经路由编码传递）
+  // 外部游戏：进入 webview 页并完整还原目标地址（查询参数与锚点经路由编码传递），
+  // 并按当前宠物原型追加形象参数（玉兔 → pet=rabbit），插在锚点之前
   const externalUrl = 'https://games.example.com/play?level=3&lang=zh-CN#stage-2';
+  const externalUrlWithPet = 'https://games.example.com/play?level=3&lang=zh-CN&pet=rabbit#stage-2';
+  currentPet = { id: 'hatched', hatchStatus: 'HATCHED', prototype: '玉兔' };
+  otherPets = [currentPet];
   gamesResponse = async () => [
     { id: 10, gameType: 'SOME_H5', gameTypeName: '跳跳乐', gameCategory: 'EXTERNAL', jumpUrl: externalUrl, earnStars: 0, consumeStars: 0, dailyLimit: 0 }
   ];
@@ -124,14 +128,14 @@ function page() {
   const beforeExternal = calls.length;
   view.onTapRow({ currentTarget: { dataset: { id: 10 } } });
   assert.strictEqual(calls.length, beforeExternal + 1, 'external tap issues exactly one navigation');
-  assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrl)}`],
-    'external tap opens webview with encoded url');
+  assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrlWithPet)}`],
+    'external tap opens webview with encoded url and the current pet param');
   assert.ok(!calls.some(([url]) => url === '/star' || String(url).includes('settle') || String(url).includes('consume')),
     'opening external games must not call any settlement api');
 
   // 重复打开外部游戏：每次仅导航，无扣费/计次
   view.onTapRow({ currentTarget: { dataset: { id: 10 } } });
-  assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrl)}`],
+  assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrlWithPet)}`],
     'reopening an external game navigates again without extra side effects');
 
   // 旧响应缺少 gameCategory：按内部游戏分流（未识别类型保留未开放提示）
@@ -159,7 +163,7 @@ function page() {
   gamesResponse = async () => [{ id: 14, gameType: 'SOME_H5', gameCategory: 'EXTERNAL', jumpUrl: `  ${externalUrl}  ` }];
   await view.refresh();
   view.onTapRow({ currentTarget: { dataset: { id: 14 } } });
-  assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrl)}`],
+  assert.deepStrictEqual(calls.at(-1), ['navigate', `/pages/webview/webview?url=${encodeURIComponent(externalUrlWithPet)}`],
     'url with surrounding whitespace navigates with the trimmed address');
 
   // 草地寻蛋：破壳后从活动入口以纯玩模式打开同一游戏页，携带 scene=play

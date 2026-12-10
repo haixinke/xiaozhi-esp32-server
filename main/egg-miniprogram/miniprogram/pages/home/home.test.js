@@ -347,6 +347,9 @@ const petIconsMock = {
 };
 
 Module._load = function (request, parent, isMain) {
+  // 外部游戏 helper 在页面之外用相对路径加载 pet-store：与页面共用同一桩件，
+  // 保证 helper 取到的是本测试设置的当前宠物
+  if (parent && parent.filename.endsWith('external-game.js') && request === './pet-store') return petStoreMock;
   if (parent && parent.filename === pagePath) {
     if (request === '../../utils/auth') return authMock;
     if (request === '../../utils/pet-store') return petStoreMock;
@@ -1925,7 +1928,7 @@ async function run() {
   assert.strictEqual(repeatPage.data.dailyNoteAwardedStars, 0, 'not-awarded repeat shows no +N');
 
   // 一起画与活动入口共用当前宠物门槛；进入成功时关闭小纸条，拒绝时保留。
-  storedPet = { id: 'hatched', hatchStatus: 'HATCHED' };
+  storedPet = { id: 'hatched', hatchStatus: 'HATCHED', prototype: '玉兔' };
   repeatPage.setData({ dailyNoteVisible: true, dailyNoteSnapshot: { game: { gameType: 'DRAW_TOGETHER' } } });
   repeatPage.onDailyNoteGameTap();
   assert.strictEqual(navigatedTo, '/drawing/pages/draw/draw?source=letter');
@@ -1938,7 +1941,9 @@ async function run() {
   assert.strictEqual(repeatPage.data.dailyNoteVisible, true);
 
   // 外部游戏：优先按分类分流到 webview 页，查询参数与锚点经路由编码完整还原；
-  // 纸条保持打开，可重复点击 H5 不产生扣费/计次（本分支不调用任何游戏接口）
+  // 纸条保持打开，可重复点击 H5 不产生扣费/计次（本分支不调用任何游戏接口）。
+  // 同时按当前宠物原型追加形象参数（玉兔 → pet=rabbit），插在锚点之前。
+  storedPet = { id: 'hatched', hatchStatus: 'HATCHED', prototype: '玉兔' };
   navigatedTo = null;
   toastTitle = null;
   const externalGame = {
@@ -1946,11 +1951,12 @@ async function run() {
     gameCategory: 'EXTERNAL',
     jumpUrl: 'https://games.example.com/h5/maze?level=3&channel=note#stage-2'
   };
+  const externalGameWithPet = 'https://games.example.com/h5/maze?level=3&channel=note&pet=rabbit#stage-2';
   repeatPage.setData({ dailyNoteVisible: true, dailyNoteSnapshot: { game: externalGame } });
   repeatPage.onDailyNoteGameTap();
   assert.strictEqual(navigatedTo,
-    `/pages/webview/webview?url=${encodeURIComponent(externalGame.jumpUrl)}`,
-    'external game opens the shared webview page with the full encoded url');
+    `/pages/webview/webview?url=${encodeURIComponent(externalGameWithPet)}`,
+    'external game opens the shared webview page with the full encoded url and the current pet param');
   assert.strictEqual(repeatPage.data.dailyNoteVisible, true, 'daily note overlay stays open for replay');
   assert.strictEqual(toastTitle, null, 'no toast on successful external navigation');
 
@@ -1969,7 +1975,7 @@ async function run() {
   repeatPage.setData({ dailyNoteVisible: true, dailyNoteSnapshot: { game: { gameType: 'TRAVEL', gameCategory: 'EXTERNAL', jumpUrl: `  ${externalGame.jumpUrl}  ` } } });
   repeatPage.onDailyNoteGameTap();
   assert.strictEqual(navigatedTo,
-    `/pages/webview/webview?url=${encodeURIComponent(externalGame.jumpUrl)}`,
+    `/pages/webview/webview?url=${encodeURIComponent(externalGameWithPet)}`,
     'url with surrounding whitespace navigates with the trimmed address');
   assert.strictEqual(toastTitle, null, 'no toast on successful trimmed navigation');
 

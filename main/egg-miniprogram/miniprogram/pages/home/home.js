@@ -626,6 +626,12 @@ Page({
       wx.navigateTo({ url: '/pages/listen/listen' });
       return;
     }
+    // 草地寻蛋在小纸条入口固定纯玩：不领孵化加速、不结算星星，与百宝箱活动入口一致。
+    if (game && game.gameType === 'GRASS_FIND_EGG') {
+      this.onDailyNoteClose();
+      wx.navigateTo({ url: '/pages/lesson/lesson?scene=play' });
+      return;
+    }
     wx.showToast({ title: '敬请期待', icon: 'none' });
   },
 

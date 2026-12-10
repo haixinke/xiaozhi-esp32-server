@@ -1987,6 +1987,16 @@ async function run() {
   assert.strictEqual(navigatedTo, null, 'unimplemented internal game does not navigate');
   assert.strictEqual(toastTitle, '敬请期待', 'unimplemented internal game keeps the coming-soon prompt');
 
+  // 草地寻蛋：小纸条入口总是以纯玩模式打开（不调孵化奖励、不结算星星），先关闭弹层再跳转
+  navigatedTo = null;
+  toastTitle = null;
+  repeatPage.setData({ dailyNoteVisible: true, dailyNoteSnapshot: { game: { gameType: 'GRASS_FIND_EGG', gameTypeName: '草地寻蛋' } } });
+  repeatPage.onDailyNoteGameTap();
+  assert.strictEqual(navigatedTo, '/pages/lesson/lesson?scene=play',
+    'grass find egg from daily note opens the game page in play-only mode');
+  assert.strictEqual(repeatPage.data.dailyNoteVisible, false, 'grass find egg closes the note overlay before navigating');
+  assert.strictEqual(toastTitle, null, 'grass find egg navigates without a toast');
+
   // 初次相伴：命名优先、真实组件目标、三步完成与账号隔离。
   resetScenario();
   cachedSession = { userId: 'guide-a', token: 'must-not-store', openid: 'must-not-store' };

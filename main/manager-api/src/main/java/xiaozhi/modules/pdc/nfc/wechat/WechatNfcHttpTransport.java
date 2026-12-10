@@ -45,7 +45,7 @@ public class WechatNfcHttpTransport {
             Integer errcode = json.getInt("errcode");
             if (errcode == null || errcode == 0) {
                 // 成功响应的链接字段是 openlink，不是 scheme
-                // （见 main/docs/egg-nfc-feature-spec.md 6.2；读错字段会拿到 null）
+                // （见 docs/nfc/egg-nfc-feature-spec.md 6.2；读错字段会拿到 null）
                 String openlink = json.getStr("openlink");
                 if (StringUtils.isBlank(openlink)) {
                     // errcode=0 说明微信已消耗该 sn，重试必得 9800010。

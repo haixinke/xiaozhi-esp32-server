@@ -2,7 +2,7 @@
 
 > 面向读者：产品、运营、工厂对接、仓储同学、研发新同学。
 > 目标：不用先理解代码，也能看懂一件 NFC 蛋宝宝从微信后台配置、生产写卡、仓库激活，到用户触碰领取的完整交互。
-> 依据文档：`main/docs/egg-nfc-feature-spec.md`、`docs/superpowers/plans/2026-07-29-egg-nfc-feature.md`。
+> 参考文档：[NFC 实物版功能规格](egg-nfc-feature-spec.md)、[NFC 配置说明](egg-nfc-env-config.md)。
 
 ## 1. 先用一句话理解
 
@@ -471,7 +471,7 @@ stateDiagram-v2
 
 ## 12. 模块十：权限和数据安全流程
 
-生产库存是后台核心能力，只有 `superAdmin` 可以操作。小程序用户领取接口不要求 `superAdmin`，只要求普通用户登录及满足领取资格。手机号用于后续手机号登录，领取与孵化不要求预先绑定；破壳成功且动画结束后，未绑定账号必须完成绑定才能使用后续功能。详细边界见[破壳后手机号授权设计](../../.scratch/post-hatch-phone-gate/spec.md)。
+生产库存是后台核心能力，只有 `superAdmin` 可以操作。小程序用户领取接口不要求 `superAdmin`，只要求普通用户登录及满足领取资格。手机号用于后续手机号登录，领取与孵化不要求预先绑定；破壳成功且动画结束后，未绑定账号必须完成绑定才能使用后续功能。详细边界见[破壳后手机号门槛](../../GLOSSARY.md#破壳后手机号门槛-post-hatch-phone-requirement)。
 
 ```mermaid
 flowchart TD

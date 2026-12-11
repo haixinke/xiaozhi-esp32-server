@@ -5,6 +5,6 @@
 #
 # 格式：模块key: 完整镜像tag（标签原样推送到 ACR，含 egg- 前缀）
 
-manager-api: egg-4.14
-manager-web: egg-2.9
-xiaozhi-server: egg-1.9
+manager-api: egg-4.15
+manager-web: egg-2.10
+xiaozhi-server: egg-1.10

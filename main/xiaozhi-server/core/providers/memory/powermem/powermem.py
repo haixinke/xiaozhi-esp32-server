@@ -56,6 +56,16 @@ class MemoryProvider(MemoryProviderBase):
             # 2. mem0 style: vector_store, llm, embedder
             powermem_config = {}
 
+            # rds_mysql 后端注册在 SDK 的工厂注册表里，必须先 import 触发
+            # _provider_name 注册并调用显式注册函数，随后 VectorStoreFactory
+            # 才能在 create("rds_mysql") 时找到 class_path。
+            vector_provider = (config.get("vector_store", {}) or {}).get("provider", "")
+            if vector_provider == "rds_mysql":
+                from core.providers.memory.powermem.rds_mysql import (
+                    register_rds_mysql_provider,
+                )
+                register_rds_mysql_provider()
+
             # Configure vector store / database
             if "vector_store" in config:
                 vector_config = config["vector_store"]

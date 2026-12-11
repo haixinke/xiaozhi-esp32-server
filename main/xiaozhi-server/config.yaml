@@ -343,8 +343,8 @@ Memory:
         # embedding_dims: 1024  # 向量维度，非1536时需配置
 
     # ========== Database 配置 ==========
-    # oceanbase(推荐,最佳性能), seekdb(推荐,AI应用存储一体), postgres, sqlite(轻量备选)
-    # 用户画像功能支持: oceanbase、seekdb、sqlite
+    # oceanbase(推荐,最佳性能), seekdb(推荐,AI应用存储一体), postgres, sqlite(轻量备选), rds_mysql(阿里云RDS MySQL)
+    # 用户画像功能支持: oceanbase、seekdb、sqlite、rds_mysql
     vector_store:
       provider: sqlite
       config: {}  # SQLite 无需额外配置
@@ -358,6 +358,17 @@ Memory:
       #   db_name: powermem
       #   collection_name: memories  # 默认表名，如创建维度错误请删除此表或更改名称
       #   embedding_model_dims: 1024  # 嵌入向量维度，注意跟使用模型适配，以智普为例：embedding-2的维度是1024，embedding-3的维度是2048
+      # 阿里云 RDS MySQL (AliSQL 内核) 配置示例——表结构/memories 与 user_profiles 与 OceanBase 同构，
+      # 支持向量检索(VEC_DISTANCE/HNSW)与中文全文(ngram)混合召回；RDS 须开启向量存储且内核小版本 20251031+:
+      # provider: rds_mysql
+      # config:
+      #   host: 127.0.0.1
+      #   port: 3306
+      #   user: root
+      #   password: your_password
+      #   db_name: powermem
+      #   collection_name: memories
+      #   embedding_model_dims: 1024
   nomem:
     # 不想使用记忆功能，可以使用nomem
     type: nomem

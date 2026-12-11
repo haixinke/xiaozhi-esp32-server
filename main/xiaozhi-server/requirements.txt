@@ -28,6 +28,8 @@ requests==2.34.2
 cozepy==0.20.0
 # mem0ai==2.2.1  # 当前使用 powermem 作为记忆模块，无需 mem0ai；若切换 mem0ai/volmem0 记忆方案，取消注释
 powermem==1.1.0
+# rds_mysql 记忆后端的 MySQL 驱动（连接阿里云 RDS MySQL / 本地 AliSQL）
+PyMySQL==1.1.2
 bs4==0.0.2
 # modelscope==1.40.2
 # sherpa_onnx==1.13.8

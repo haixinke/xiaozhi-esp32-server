@@ -1,6 +1,7 @@
 package xiaozhi.modules.agent.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.when;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -18,14 +19,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import xiaozhi.common.constant.Constant;
 import xiaozhi.common.config.TestArkServiceConfig;
 import xiaozhi.common.page.PageData;
+import xiaozhi.common.redis.RedisUtils;
+import xiaozhi.modules.agent.controller.AgentChatHistoryController;
 import xiaozhi.modules.agent.dto.AgentChatHistoryDTO;
+import xiaozhi.modules.agent.dto.AgentChatHistoryReportDTO;
 import xiaozhi.modules.agent.dto.AgentChatSessionDTO;
+import xiaozhi.modules.agent.entity.AgentEntity;
 import xiaozhi.modules.agent.service.AgentChatHistoryService;
+import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.testsupport.IntegrationTestEnvironment;
 
 /**
@@ -71,6 +78,15 @@ class AgentChatTimestampIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private AgentChatHistoryController chatHistoryController;
+
+    @MockitoBean
+    private AgentService agentService;
+
+    @MockitoBean
+    private RedisUtils redisUtils;
+
     @Test
     @DisplayName("会话时间戳等于写入时刻，而不是被时区平移过的值")
     void sessionTimestampPointsToWrittenInstant() {
@@ -102,6 +118,35 @@ class AgentChatTimestampIntegrationTest {
         assertEquals(WRITTEN_INSTANT, messages.get(0).getCreatedAtTimestamp());
         assertEquals(WRITTEN_INSTANT, messages.get(0).getCreatedAt().getTime(),
                 "兼容字段要保持旧语义：与库里的绝对时刻一致");
+    }
+
+    @Test
+    @DisplayName("设备上报的毫秒时间戳经写库和读取后保持一致")
+    void reportedTimestampSurvivesDatabaseRoundTrip() {
+        String agentId = uniqueId("agent");
+        String sessionId = uniqueId("session");
+        String macAddress = "02:" + UUID.randomUUID().toString().replace("-", "").substring(0, 10)
+                .replaceAll("..(?!$)", "$0:");
+        AgentEntity agent = new AgentEntity();
+        agent.setId(agentId);
+        agent.setChatHistoryConf(Constant.ChatHistoryConfEnum.RECORD_TEXT.getCode());
+        when(agentService.getDefaultAgentByMacAddress(macAddress)).thenReturn(agent);
+
+        AgentChatHistoryReportDTO report = new AgentChatHistoryReportDTO();
+        report.setMacAddress(macAddress);
+        report.setSessionId(sessionId);
+        report.setChatType((byte) 1);
+        report.setContent("上报时间戳回归测试");
+        report.setReportTime(WRITTEN_INSTANT);
+
+        var result = chatHistoryController.uploadFile(report);
+        assertEquals(0, result.getCode());
+        assertEquals(Boolean.TRUE, result.getData());
+
+        List<AgentChatHistoryDTO> messages = agentChatHistoryService.getChatHistoryBySessionId(agentId, sessionId);
+        assertEquals(1, messages.size());
+        assertEquals(WRITTEN_INSTANT, messages.get(0).getCreatedAtTimestamp());
+        assertEquals(report.getContent(), messages.get(0).getContent());
     }
 
     /** 用 setTimestamp 写入，等于模拟应用侧按连接时区写库 */

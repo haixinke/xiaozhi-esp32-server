@@ -1,5 +1,6 @@
 package xiaozhi.modules.agent.service.biz.impl;
 
+import java.sql.Timestamp;
 import java.util.Base64;
 import java.util.Date;
 import java.util.Objects;
@@ -12,11 +13,11 @@ import lombok.extern.slf4j.Slf4j;
 import xiaozhi.common.constant.Constant;
 import xiaozhi.common.redis.RedisKeys;
 import xiaozhi.common.redis.RedisUtils;
+import xiaozhi.modules.agent.dao.AiAgentChatHistoryDao;
 import xiaozhi.modules.agent.dto.AgentChatHistoryReportDTO;
 import xiaozhi.modules.agent.entity.AgentChatHistoryEntity;
 import xiaozhi.modules.agent.entity.AgentEntity;
 import xiaozhi.modules.agent.service.AgentChatAudioService;
-import xiaozhi.modules.agent.service.AgentChatHistoryService;
 import xiaozhi.modules.agent.service.AgentChatSummaryService;
 import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.agent.service.biz.AgentChatHistoryBizService;
@@ -35,7 +36,7 @@ import xiaozhi.modules.device.service.DeviceService;
 @RequiredArgsConstructor
 public class AgentChatHistoryBizServiceImpl implements AgentChatHistoryBizService {
     private final AgentService agentService;
-    private final AgentChatHistoryService agentChatHistoryService;
+    private final AiAgentChatHistoryDao agentChatHistoryDao;
     private final AgentChatAudioService agentChatAudioService;
     private final AgentChatSummaryService agentChatSummaryService;
     private final RedisUtils redisUtils;
@@ -119,12 +120,9 @@ public class AgentChatHistoryBizServiceImpl implements AgentChatHistoryBizServic
                 .chatType(report.getChatType())
                 .content(report.getContent())
                 .audioId(audioId)
-                .createdAt(new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX").format(new Date(reportTime)))
-                // NOTE(haotian): 2025/5/26 updateAt可以不设置，重点是createAt，而且这样可以看到上报延迟
                 .build();
 
-        // 保存数据
-        agentChatHistoryService.save(entity);
+        agentChatHistoryDao.insertReportedMessage(entity, new Timestamp(reportTime));
 
         log.info("设备 {} 对应智能体 {} 上报成功", macAddress, agentId);
     }

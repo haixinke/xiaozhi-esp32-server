@@ -1,8 +1,10 @@
 package xiaozhi.modules.agent.dao;
 
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.List;
 
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -22,6 +24,13 @@ import xiaozhi.modules.agent.entity.AgentChatHistoryEntity;
  */
 @Mapper
 public interface AiAgentChatHistoryDao extends BaseMapper<AgentChatHistoryEntity> {
+
+    @Insert("""
+            INSERT INTO ai_agent_chat_history (mac_address, agent_id, session_id, chat_type, content, audio_id, created_at)
+            VALUES (#{message.macAddress}, #{message.agentId}, #{message.sessionId},
+                    #{message.chatType}, #{message.content}, #{message.audioId}, #{createdAt,jdbcType=TIMESTAMP})
+            """)
+    int insertReportedMessage(@Param("message") AgentChatHistoryEntity message, @Param("createdAt") Timestamp createdAt);
 
     /**
      * 分页查询智能体的会话列表（按 session_id 聚合）

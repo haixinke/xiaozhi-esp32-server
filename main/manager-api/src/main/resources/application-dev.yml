@@ -8,13 +8,13 @@ knife4j:
 spring:
   datasource:
     druid:
-      #OceanBase (MySQL 兼容模式)
+      # 本地 RDS MySQL（容器 powermem-rds-test，AliSQL 8.0.44-3 内核）
       driver-class-name: com.mysql.cj.jdbc.Driver
-      # socketTimeout/connectTimeout 让失效连接快速失败，避免 OBProxy 静默关闭后写入挂起 10s
-      # DB_HOST 环境变量可覆盖主机地址（如容器内用 host.docker.internal）
-      url: jdbc:mysql://${DB_HOST:127.0.0.1}:2881/egg_database?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&nullCatalogMeansCurrent=true&useSSL=false&allowPublicKeyRetrieval=true&socketTimeout=5000&connectTimeout=5000
+      # socketTimeout/connectTimeout 让失效连接快速失败，避免中间代理静默关闭后写入挂起 10s
+      # DB_HOST / DB_PORT 环境变量可覆盖主机与端口（如容器内用 host.docker.internal）
+      url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:13306}/egg_database?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&nullCatalogMeansCurrent=true&useSSL=false&allowPublicKeyRetrieval=true&socketTimeout=5000&connectTimeout=5000
       username: root
-      password: 123456
+      password: rds_test_pw
       initial-size: 10
       max-active: 100
       min-idle: 10

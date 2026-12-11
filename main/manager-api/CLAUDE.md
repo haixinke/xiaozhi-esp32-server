@@ -99,20 +99,32 @@ xiaozhi
 
 #### 开发环境数据库
 
-本地开发实际使用 **OceanBase（MySQL 兼容模式）**，通过 MySQL 协议连接。进行业务测试需要直连数据库时，使用以下连接信息（与 `application-dev.yml` 一致）：
+本地开发使用 **RDS MySQL（AliSQL 内核，与阿里云 RDS 同源）**，通过 Docker 容器 `powermem-rds-test` 运行，通过 MySQL 协议连接。进行业务测试需要直连数据库时，使用以下连接信息（与 `application-dev.yml` 一致）：
 
 | 项 | 值 |
 |---|---|
-| 地址 | `127.0.0.1` |
-| 端口 | `2881` |
+| 地址 | `127.0.0.1`（可用 `DB_HOST` 环境变量覆盖） |
+| 端口 | `13306`（可用 `DB_PORT` 环境变量覆盖） |
 | 用户名 | `root` |
-| 密码 | `123456` |
+| 密码 | `rds_test_pw` |
 | 数据库 | `egg_database` |
+| 容器 | `powermem-rds-test`（`songhuaxiong/alisql:8.0.44-3`） |
 
-JDBC URL：`jdbc:mysql://127.0.0.1:2881/egg_database?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&nullCatalogMeansCurrent=true&useSSL=false&allowPublicKeyRetrieval=true`
+JDBC URL：`jdbc:mysql://127.0.0.1:13306/egg_database?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&nullCatalogMeansCurrent=true&useSSL=false&allowPublicKeyRetrieval=true`
+
+库数据由 OceanBase 容器 `seekdb`（端口 `2881`，root/`123456`）迁移而来，迁移脚本与注意事项见 `/tmp/egg-migrate/README.md`。
+
+**Liquibase 记账表大小写**：AliSQL 的 `lower_case_table_names=0`，Liquibase 4.20 只认大写表名 `DATABASECHANGELOG` / `DATABASECHANGELOGLOCK`。从 OceanBase 导入的库其记账表是小写，必须改名，否则 Liquibase 会把库当成全新的、从头重跑全部 changeset 并中途失败：
+
+```sql
+RENAME TABLE egg_database.databasechangelog    TO egg_database.DATABASECHANGELOG,
+             egg_database.databasechangeloglock TO egg_database.DATABASECHANGELOGLOCK;
+```
 
 命令行连接：本机未装 mysql 客户端，用仓库脚本（密码从 `application-dev.yml` 读取，勿在命令行 inline 密码）：
 `main/xiaozhi-server/venv/bin/python scripts/db-query.py "SHOW TABLES"`（仅只读语句）
+
+> 注意：该脚本从 `application-dev.yml` 读连接参数，因此现在查的是 AliSQL（13306）。要查原 OceanBase 库需显式改用 `2881` 的连接信息。
 
 ### 配置模式
 

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,12 +21,18 @@ import xiaozhi.modules.sys.dto.RetrievePasswordDTO;
 import xiaozhi.modules.sys.service.SysUserService;
 import org.springframework.context.annotation.Import;
 import xiaozhi.common.config.TestArkServiceConfig;
+import xiaozhi.testsupport.IntegrationTestEnvironment;
 
 @Slf4j
 @Import(TestArkServiceConfig.class)
 @SpringBootTest
 @ActiveProfiles("dev")
 class loginControllerTest {
+
+    @BeforeAll
+    static void checkDependencies() {
+        IntegrationTestEnvironment.requireDatabaseAndRedis();
+    }
 
     @Autowired
     LoginController loginController;

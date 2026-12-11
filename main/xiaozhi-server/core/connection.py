@@ -34,6 +34,7 @@ from core.utils.dialogue import Message, Dialogue
 
 from core.providers.asr.dto.dto import InterfaceType
 from core.handle.textHandle import handleTextMessage
+from core.handle.sendAudioHandle import send_tts_message
 from core.providers.tools.unified_tool_handler import UnifiedToolHandler
 from plugins_func.loadplugins import auto_import_modules
 from plugins_func.register import Action, ActionResponse, all_function_registry, module_func_map
@@ -43,7 +44,7 @@ from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
 from config.logger import setup_logging, build_module_string, create_connection_logger
 from config.manage_api_client import DeviceNotFoundException, DeviceBindException, generate_and_save_chat_title
 from core.utils.prompt_manager import PromptManager
-from core.utils.voiceprint_provider import VoiceprintProvider
+from core.utils.voiceprint_provider import VoiceprintProvider, UNKNOWN_SPEAKER_NAME
 from core.utils.util import get_system_error_response
 from core.utils.tts import DialogueAsideFilter
 from core.utils import textUtils
@@ -56,6 +57,13 @@ from core.utils.content_safety import create_content_safety_provider
 
 
 TAG = __name__
+
+# 未就绪期间最多缓冲约 15 秒音频（16k/16bit 单声道），超出丢最旧帧
+PENDING_AUDIO_MAX_BYTES = 15 * 32000
+READY_AUDIO_MAX_FRAMES = 100
+
+# ASR 未能加载时下发给设备的提示
+ASR_UNAVAILABLE_NOTICE = "语音识别暂不可用，请查看服务端日志"
 
 auto_import_modules("plugins_func.functions")
 
@@ -129,7 +137,7 @@ class ConnectionHandler:
         self.max_output_size = 0
         self.chat_history_conf = 0
         self.audio_format = "opus"
-        self.sample_rate = 24000  # 默认采样率，从客户端 hello 消息中动态更新
+        self.sample_rate = 24000  # 下行采样率，连接建立后取配置值
 
         # 客户端状态相关
         self.client_abort = False
@@ -166,6 +174,7 @@ class ConnectionHandler:
 
         # vad相关变量
         self.client_audio_buffer = bytearray()
+        self._pcm_odd_logged = False  # 奇数日志只记一次
         self.client_have_voice = False
         self.client_voice_window = deque(maxlen=5)
         self.first_activity_time = 0.0  # 记录首次活动的时间（毫秒）
@@ -178,8 +187,13 @@ class ConnectionHandler:
         # 因为实际部署时可能会用到公共的本地ASR，不能把变量暴露给公共ASR
         # 所以涉及到ASR的变量，需要在这里定义，属于connection的私有变量
         self.asr_audio = []  # 存储PCM帧列表，供VAD和ASR共享
-        self.asr_audio_queue = queue.Queue(maxsize=100)  # 限制音频队列大小，约100帧PCM数据
-        self.current_speaker = None  # 存储当前说话人
+        self.asr_audio_queue = queue.Queue()
+        self._asr_ready = False  # 未就绪期间缓冲音频帧
+        self._asr_load_failed = False  # 初始化已失败（区别于仍在加载）
+        self._pending_audio_bytes = 0  # 未就绪阶段已缓冲的音频字节数
+        self._pending_audio_lock = threading.Lock()
+        self._pending_voice_stop = False  # 未就绪阶段收到的 stop，就绪后补识别
+        self.current_speaker = None  # 当前说话人展示名
         self.introduced_speakers = set()  # 已"首次引入"的说话人，控制只在首轮带名字
         self.system_introduced_speakers = set()  # 已在 system 注入过身份的说话人，控制 system 身份只首轮出现
 
@@ -261,8 +275,8 @@ class ConnectionHandler:
             # 启动AEC缓存清理任务
             self._aec_cache_cleanup_task = asyncio.create_task(self._check_aec_cache_expiry())
 
-            self.welcome_msg = self.config["xiaozhi"]
-            self.welcome_msg["session_id"] = self.session_id
+            # config 已是连接级 deepcopy，浅拷贝仅隔离顶层键
+            self.welcome_msg = {**self.config["xiaozhi"], "session_id": self.session_id}
 
             # 从配置中读取采样率
             self.sample_rate = self.welcome_msg["audio_params"]["sample_rate"]
@@ -302,7 +316,10 @@ class ConnectionHandler:
         self.logger.bind(tag=TAG).info(f"_save_and_close called, memory={self.memory is not None}, dialogue_len={len(self.dialogue.dialogue) if self.dialogue else 0}")
         try:
             # 守护线程1：独立生成标题（不依赖记忆模型）
-            if self.session_id:
+            # 仅在服务端开启 chat_history 上报时才触发标题生成，
+            # 否则服务端无法按 session_id 反查到对应的 agent/chat_history，
+            # 会抛出"智能体未找到"错误
+            if self.session_id and self.chat_history_conf != 0:
                 def generate_title_task():
                     try:
                         loop = asyncio.new_event_loop()
@@ -364,6 +381,17 @@ class ConnectionHandler:
 
     async def _route_message(self, message):
         """消息路由"""
+        # hello 先于绑定门禁放行
+        if not self.bind_completed_event.is_set() or self.need_bind:
+            if isinstance(message, str) and message.lstrip().startswith("{"):
+                try:
+                    parsed = json.loads(message)
+                except json.JSONDecodeError:
+                    parsed = None
+                if isinstance(parsed, dict) and parsed.get("type") == "hello":
+                    await handleTextMessage(self, message)
+                    return
+
         # 检查是否已经获取到真实的绑定状态
         if not self.bind_completed_event.is_set():
             # 还没有获取到真实状态，等待直到获取到真实状态或超时
@@ -385,19 +413,99 @@ class ConnectionHandler:
         if isinstance(message, str):
             await handleTextMessage(self, message)
         elif isinstance(message, bytes):
-            if self.vad is None or self.asr is None:
-                return
-
             # 处理来自MQTT网关的音频包
             if self.conn_from_mqtt_gateway and len(message) >= 16:
                 handled = await self._process_mqtt_audio_message(message)
                 if handled:
                     return
 
+            # web 裸 PCM 上行（16k s16le），跳过 Opus 解码
+            if self.audio_format == "pcm":
+                self._enqueue_pcm_uplink(message)
+                return
+
             # 入口处直接解码PCM，避免VAD和ASR重复解码
             pcm_frame = self._decode_opus_packet(message)
             if pcm_frame:
+                self._enqueue_audio_frame(pcm_frame)
+
+    def _enqueue_pcm_uplink(self, pcm_frame: bytes):
+        """PCM 上行校验：裁掉奇数尾字节（只记一次日志），超长帧丢弃"""
+        if not pcm_frame:
+            return
+        if len(pcm_frame) > 32000:  # 约 1s（16k s16le），超出视为异常流
+            self.logger.bind(tag=TAG).warning(
+                f"PCM 上行帧超限丢弃: {len(pcm_frame)}B"
+            )
+            return
+        if len(pcm_frame) % 2:
+            if not self._pcm_odd_logged:
+                self._pcm_odd_logged = True
+                self.logger.bind(tag=TAG).debug("PCM 上行奇数长度，裁掉尾字节")
+            pcm_frame = pcm_frame[:-1]
+            if not pcm_frame:
+                return
+        self._enqueue_audio_frame(pcm_frame)
+
+    def _enqueue_audio_frame(self, pcm_frame: bytes):
+        """ASR 初始化期间按字节缓冲，就绪后限制排队帧数以控制延迟。"""
+        with self._pending_audio_lock:
+            if self._asr_ready:
                 self._put_asr_audio(pcm_frame)
+                return
+            while self._pending_audio_bytes + len(pcm_frame) > PENDING_AUDIO_MAX_BYTES:
+                try:
+                    dropped = self.asr_audio_queue.get_nowait()
+                except queue.Empty:
+                    break
+                self._pending_audio_bytes = max(
+                    0, self._pending_audio_bytes - len(dropped)
+                )
+            self.asr_audio_queue.put(pcm_frame)
+            self._pending_audio_bytes += len(pcm_frame)
+
+    def _mark_asr_ready(self):
+        """停止缓冲，暂存的帧交给消费线程。"""
+        with self._pending_audio_lock:
+            self._asr_ready = True
+            self._pending_audio_bytes = 0
+
+    def discard_queued_audio(self):
+        """丢弃尚未消费的音频帧与待补 stop。"""
+        with self._pending_audio_lock:
+            while True:
+                try:
+                    self.asr_audio_queue.get_nowait()
+                except queue.Empty:
+                    break
+            self._pending_audio_bytes = 0
+        self._pending_voice_stop = False
+
+    def mark_pending_voice_stop(self):
+        """ASR 未就绪时记下 stop，就绪且缓冲排空后补一次识别。"""
+        if self._pending_voice_stop:
+            return
+        self._pending_voice_stop = True
+        self.logger.bind(tag=TAG).warning("ASR 未就绪，已暂存本次语音停止事件")
+
+    def flush_pending_voice_stop(self):
+        """缓冲排空后补做一次 stop。"""
+        if not self._pending_voice_stop or self.asr is None:
+            return
+        if not self.asr_audio_queue.empty():
+            return
+        self._pending_voice_stop = False
+
+        if self.asr.interface_type == InterfaceType.STREAM:
+            asyncio.run_coroutine_threadsafe(self.asr._send_stop_request(), self.loop)
+            return
+
+        audio = self.asr_audio.copy()
+        self.reset_audio_states()
+        if audio:
+            asyncio.run_coroutine_threadsafe(
+                self.asr.handle_voice_stop(self, audio), self.loop
+            )
 
     async def _process_mqtt_audio_message(self, message):
         """
@@ -414,7 +522,14 @@ class ConnectionHandler:
             timestamp = int.from_bytes(message[8:12], "big")
 
             audio_data = message[16:]
-            # 入口直接解码PCM
+            if self.audio_format == "pcm":
+                # 裸 PCM 上行：AEC 后经校验入队
+                if len(audio_data) % 2:
+                    audio_data = audio_data[:-1]
+                if timestamp > 0 and self.client_aec:
+                    audio_data = self._apply_aec(timestamp, audio_data)
+                self._enqueue_pcm_uplink(audio_data)
+                return True
             pcm_frame = self._decode_opus_packet(audio_data)
             if not pcm_frame:
                 return True
@@ -598,11 +713,11 @@ class ConnectionHandler:
         """对PCM帧执行AEC处理（如果启用），然后放入ASR队列"""
         if timestamp > 0 and self.client_aec:
             pcm_frame = self._apply_aec(timestamp, pcm_frame)
-        self._put_asr_audio(pcm_frame)
+        self._enqueue_audio_frame(pcm_frame)
 
     def _put_asr_audio(self, audio_data):
         """将音频数据放入ASR队列，队列满时丢弃最旧数据"""
-        if self.asr_audio_queue.full():
+        if self.asr_audio_queue.qsize() >= READY_AUDIO_MAX_FRAMES:
             try:
                 self.asr_audio_queue.get_nowait()
                 self.logger.bind(tag=TAG).debug("ASR音频队列已满，丢弃最旧音频帧")
@@ -692,14 +807,26 @@ class ConnectionHandler:
             if self.vad is None:
                 self.vad = self._vad
             if self.asr is None:
-                self.asr = self._initialize_asr()
-
-            # 初始化声纹识别
-            self._initialize_voiceprint()
-            # 打开语音识别通道
-            asyncio.run_coroutine_threadsafe(
-                self.asr.open_audio_channels(self), self.loop
-            )
+                try:
+                    self.asr = self._initialize_asr()
+                except Exception as e:
+                    # 配置错误同样按不可用降级
+                    self.logger.bind(tag=TAG).error(f"ASR 初始化异常: {e}")
+            if self.asr is None:
+                self._asr_load_failed = True
+                self.logger.bind(tag=TAG).error(
+                    "ASR 未就绪，本次连接无法进行语音识别"
+                )
+                asyncio.run_coroutine_threadsafe(
+                    self._notice_asr_unavailable(), self.loop
+                )
+            else:
+                self._initialize_voiceprint()
+                # 先起消费线程再放开缓冲
+                asyncio.run_coroutine_threadsafe(
+                    self.asr.open_audio_channels(self), self.loop
+                )
+                self._mark_asr_ready()
 
             """加载记忆"""
             self._initialize_memory()
@@ -714,6 +841,13 @@ class ConnectionHandler:
 
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"实例化组件失败: {e}")
+
+    async def _notice_asr_unavailable(self):
+        """只下发文本，不带 tts start/stop：固件回 Idle 时会清屏。"""
+        try:
+            await send_tts_message(self, "sentence_start", ASR_UNAVAILABLE_NOTICE)
+        except Exception as e:
+            self.logger.bind(tag=TAG).warning(f"下发 ASR 不可用提示失败: {e}")
 
     def _init_prompt_enhancement(self):
 
@@ -784,7 +918,7 @@ class ConnectionHandler:
                     self.voiceprint_provider = voiceprint_provider
                     self.logger.bind(tag=TAG).info("声纹识别功能已在连接时动态启用")
                 else:
-                    self.logger.bind(tag=TAG).warning("声纹识别功能启用但配置不完整")
+                    self.logger.bind(tag=TAG).debug("声纹识别功能启用但配置不完整")
             else:
                 self.logger.bind(tag=TAG).info("声纹识别功能未启用")
         except Exception as e:
@@ -921,8 +1055,18 @@ class ConnectionHandler:
             self.max_output_size = int(private_config["device_max_output_size"])
         if private_config.get("chat_history_conf", None) is not None:
             self.chat_history_conf = int(private_config["chat_history_conf"])
+        # 旧管理端成功响应缺字段表示不增加限制；已知读取失败不能当作空策略。
+        self.config["mcp_server_disabled_tools"] = (
+            None if self.need_bind else private_config.get("mcp_server_disabled_tools", {})
+        )
         if private_config.get("mcp_endpoint", None) is not None:
             self.config["mcp_endpoint"] = private_config["mcp_endpoint"]
+        if private_config.get("mcp_endpoint_disabled_tools", None) is not None:
+            self.config["mcp_endpoint_disabled_tools"] = private_config[
+                "mcp_endpoint_disabled_tools"
+            ]
+        if private_config.get("mcp_forward_speaker", None) is not None:
+            self.config["mcp_forward_speaker"] = private_config["mcp_forward_speaker"]
         if private_config.get("context_providers", None) is not None:
             self.config["context_providers"] = private_config["context_providers"]
 
@@ -933,10 +1077,12 @@ class ConnectionHandler:
                 "correct_words"
             ]
 
-        # 使用 run_in_executor 在线程池中执行 initialize_modules，避免阻塞主循环
+        # 用连接自己的池；默认池留给 to_thread 的推理
+        if self.executor is None:  # close() 已释放
+            return
         try:
             modules = await self.loop.run_in_executor(
-                None,  # 使用默认线程池
+                self.executor,
                 initialize_modules,
                 self.logger,
                 private_config,
@@ -1180,7 +1326,8 @@ class ConnectionHandler:
             f"dialogue_messages={len(messages)}, roles={role_summary}"
         )
 
-    def chat(self, query, depth=0, safety_context=None, output_gate=None):
+    def chat(self, query, depth=0, safety_context=None, output_gate=None, speaker=None):
+        # 本轮声纹身份随工具调用下传。
         # 保存当前任务的sentence_id到局部变量，避免被新任务覆盖
         current_sentence_id = None
 
@@ -1196,6 +1343,8 @@ class ConnectionHandler:
         if depth == 0:
             current_sentence_id = str(uuid.uuid4().hex)
             self.sentence_id = current_sentence_id  # 更新共享属性
+            # 未闭合的旁白只属于上一轮，不能吞掉新一轮回复。
+            self.dialogue_aside_filter.reset()
 
             # 配额检查：暂未启用，待蛋宝宝小程序订阅功能上线后再打开
             # if self.read_config_from_api and not self.close_after_chat:
@@ -1269,8 +1418,20 @@ class ConnectionHandler:
             # 仅在该说话人首次出现时把身份注入 system，之后靠对话历史首轮保留，
             # 避免每轮在 system 重复出现名字诱导模型反复称呼
             speaker_for_system = None
-            cs = (self.current_speaker or "").strip()
-            if cs and cs != "未知说话人" and cs not in self.system_introduced_speakers:
+            # 展示名只取本轮数据（声纹快照 → query JSON），不读并发下会被覆盖的连接态
+            cs = ""
+            if speaker is not None:
+                cs = (speaker.name or "").strip()
+            if not cs and depth == 0 and query:
+                q = query.strip()
+                if q.startswith("{") and q.endswith("}"):
+                    try:
+                        parsed = json.loads(q)
+                        if isinstance(parsed, dict):
+                            cs = str(parsed.get("speaker") or "").strip()
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        pass
+            if cs and cs != UNKNOWN_SPEAKER_NAME and cs not in self.system_introduced_speakers:
                 self.system_introduced_speakers.add(cs)
                 speaker_for_system = cs
 
@@ -1488,7 +1649,7 @@ class ConnectionHandler:
 
                     future = asyncio.run_coroutine_threadsafe(
                         self.func_handler.handle_llm_function_call(
-                            self, tool_call_data
+                            self, tool_call_data, speaker=speaker
                         ),
                         self.loop,
                     )
@@ -1530,6 +1691,7 @@ class ConnectionHandler:
                         streamed_text=streamed_text,
                         safety_context=safety_context,
                         output_gate=output_gate,
+                        speaker=speaker,
                     )
                     if function_result is False:
                         return False
@@ -1553,6 +1715,7 @@ class ConnectionHandler:
         streamed_text="",
         safety_context=None,
         output_gate=None,
+        speaker=None,
     ):
         need_llm_tools = []
         record_tools = []
@@ -1569,7 +1732,11 @@ class ConnectionHandler:
                         f"Skipping duplicate TTS for tool {tool_call_data['name']}, already streamed"
                     )
                 else:
-                    self.tts.tts_one_sentence(self, ContentType.TEXT, content_detail=text)
+                    self.tts.tts_one_sentence(
+                        self,
+                        ContentType.TEXT,
+                        content_detail=DialogueAsideFilter.strip_closed_asides(text),
+                    )
                     self.tts.store_tts_text(self.sentence_id, text)
                 self.dialogue.put(Message(role="assistant", content=text))
             elif result.action == Action.REQLLM:
@@ -1664,6 +1831,7 @@ class ConnectionHandler:
                 depth=depth + 1,
                 safety_context=safety_context,
                 output_gate=output_gate,
+                speaker=speaker,
             )
             if recursive_result is False:
                 return False

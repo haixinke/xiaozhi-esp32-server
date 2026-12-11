@@ -16,7 +16,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.repository.CrudRepository;
@@ -80,22 +79,11 @@ public class AgentChatHistoryServiceImpl extends CrudRepository<AiAgentChatHisto
         int page = Integer.parseInt(params.get(Constant.PAGE).toString());
         int limit = Integer.parseInt(params.get(Constant.LIMIT).toString());
 
-        // 构建查询条件
-        QueryWrapper<AgentChatHistoryEntity> wrapper = new QueryWrapper<>();
-        wrapper.select("session_id", "MAX(created_at) as created_at", "COUNT(*) as chat_count")
-                .eq("agent_id", agentId)
-                .groupBy("session_id")
-                .orderByDesc("created_at");
+        // created_at 由 resultMap 的类型处理器还原为绝对时刻
+        Page<AgentChatSessionDTO> pageParam = new Page<>(page, limit);
+        IPage<AgentChatSessionDTO> result = this.baseMapper.selectSessionPage(pageParam, agentId);
 
-        // 执行分页查询
-        Page<Map<String, Object>> pageParam = new Page<>(page, limit);
-        IPage<Map<String, Object>> result = this.baseMapper.selectMapsPage(pageParam, wrapper);
-
-        List<AgentChatSessionDTO> records = result.getRecords().stream().map(map -> {
-            AgentChatSessionDTO dto = new AgentChatSessionDTO();
-            dto.setSessionId((String) map.get("session_id"));
-            dto.setCreatedAt((LocalDateTime) map.get("created_at"));
-            dto.setChatCount(((Number) map.get("chat_count")).intValue());
+        List<AgentChatSessionDTO> records = result.getRecords().stream().map(dto -> {
             dto.setTitle(agentChatTitleService.getTitleBySessionId(dto.getSessionId()));
             return dto;
         }).collect(Collectors.toList());
@@ -105,17 +93,7 @@ public class AgentChatHistoryServiceImpl extends CrudRepository<AiAgentChatHisto
 
     @Override
     public List<AgentChatHistoryDTO> getChatHistoryBySessionId(String agentId, String sessionId) {
-        // 构建查询条件
-        QueryWrapper<AgentChatHistoryEntity> wrapper = new QueryWrapper<>();
-        wrapper.eq("agent_id", agentId)
-                .eq("session_id", sessionId)
-                .orderByAsc("created_at");
-
-        // 查询聊天记录
-        List<AgentChatHistoryEntity> historyList = list(wrapper);
-
-        // 转换为DTO
-        return ConvertUtils.sourceToTarget(historyList, AgentChatHistoryDTO.class);
+        return baseMapper.selectSessionMessages(agentId, sessionId);
     }
 
     @Override

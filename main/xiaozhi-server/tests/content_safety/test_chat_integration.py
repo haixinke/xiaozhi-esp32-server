@@ -1,52 +1,13 @@
 import asyncio
 from dataclasses import dataclass
-from enum import Enum
 import importlib
-import sys
-from types import ModuleType
 
 import pytest
 
+from core.handle import receiveAudioHandle
 from core.content_safety import ContentSafetyContext, ContentSafetyGate, OutputSafetyGate
 from core.providers.tts.dto.dto import SentenceType
 
-sys.modules.setdefault("opuslib_next", ModuleType("opuslib_next"))
-pydub_stub = ModuleType("pydub")
-pydub_stub.AudioSegment = object
-sys.modules.setdefault("pydub", pydub_stub)
-intent_handler_stub = ModuleType("core.handle.intentHandler")
-
-
-async def _unused_intent_handler(_conn, _text):
-    raise AssertionError("test must replace the intent handler")
-
-
-intent_handler_stub.handle_user_intent = _unused_intent_handler
-
-
-def _unused_trusted_speech(_conn, _text):
-    raise AssertionError("test must replace trusted speech")
-
-
-intent_handler_stub.speak_trusted_text = _unused_trusted_speech
-sys.modules.setdefault("core.handle.intentHandler", intent_handler_stub)
-send_audio_stub = ModuleType("core.handle.sendAudioHandle")
-
-
-async def _unused_send_stt(_conn, _text):
-    raise AssertionError("test must replace send_stt_message")
-
-
-send_audio_stub.send_stt_message = _unused_send_stt
-send_audio_stub.SentenceType = SentenceType
-sys.modules.setdefault("core.handle.sendAudioHandle", send_audio_stub)
-
-from core.handle import receiveAudioHandle
-
-sys.modules.pop("core.handle.intentHandler", None)
-sys.modules.pop("core.handle.sendAudioHandle", None)
-sys.modules.pop("opuslib_next", None)
-sys.modules.pop("pydub", None)
 from core.providers.content_safety import SafetyDecision, SafetyResult
 
 
@@ -129,14 +90,15 @@ class ExecutorRecorder:
     def __init__(self):
         self.submissions = []
 
-    def submit(self, fn, *args):
-        self.submissions.append(Submission(fn, args))
+    def submit(self, fn, *args, **kwargs):
+        self.submissions.append(Submission(fn, args, kwargs))
 
 
 @dataclass(frozen=True)
 class Submission:
     fn: object
     args: tuple
+    kwargs: dict
 
 
 class InputSafetyProvider:
@@ -197,122 +159,14 @@ class InputConnection:
         raise AssertionError("executor recorder must not run submitted work")
 
 
-def _module(name, **attributes):
-    module = ModuleType(name)
-    for key, value in attributes.items():
-        setattr(module, key, value)
-    return module
-
-
-async def _async_false(*_args, **_kwargs):
-    return False
-
-
 async def _async_none(*_args, **_kwargs):
     return None
 
 
 @pytest.fixture(scope="module")
 def connection_module():
-    class Action(Enum):
-        ERROR = -1
-        NOTFOUND = 0
-        NONE = 1
-        RESPONSE = 2
-        REQLLM = 3
-        RECORD = 4
-
-    class ActionResponse:
-        def __init__(self, action, result=None, response=None):
-            self.action = action
-            self.result = result
-            self.response = response
-
-    stubs = {
-        "opuslib_next": _module("opuslib_next"),
-        "websockets": _module("websockets", ServerConnection=object),
-        "core.utils.modules_initialize": _module(
-            "core.utils.modules_initialize",
-            initialize_modules=lambda *_args, **_kwargs: {},
-            initialize_tts=lambda *_args, **_kwargs: None,
-            initialize_asr=lambda *_args, **_kwargs: None,
-        ),
-        "core.handle.reportHandle": _module(
-            "core.handle.reportHandle",
-            report=lambda *_args, **_kwargs: None,
-            enqueue_tool_report=lambda *_args, **_kwargs: None,
-        ),
-        "core.handle.helloHandle": _module(
-            "core.handle.helloHandle", checkWakeupWords=_async_false
-        ),
-        "core.handle.sendAudioHandle": _module(
-            "core.handle.sendAudioHandle",
-            send_stt_message=_async_none,
-            SentenceType=SentenceType,
-        ),
-        "core.providers.tts.default": _module(
-            "core.providers.tts.default", DefaultTTS=object
-        ),
-        "core.handle.textHandle": _module(
-            "core.handle.textHandle", handleTextMessage=lambda *_args: None
-        ),
-        "core.providers.tools.unified_tool_handler": _module(
-            "core.providers.tools.unified_tool_handler", UnifiedToolHandler=object
-        ),
-        "plugins_func.loadplugins": _module(
-            "plugins_func.loadplugins", auto_import_modules=lambda *_args: None
-        ),
-        "plugins_func.register": _module(
-            "plugins_func.register", Action=Action, ActionResponse=ActionResponse
-        ),
-        "plugins_func.functions.play_music": _module(
-            "plugins_func.functions.play_music",
-            initialize_music_handler=lambda *_args: None,
-        ),
-        "core.auth": _module(
-            "core.auth", AuthenticationError=type("AuthenticationError", (Exception,), {})
-        ),
-        "config.config_loader": _module(
-            "config.config_loader", get_private_config_from_api=lambda *_args: None
-        ),
-        "config.logger": _module(
-            "config.logger",
-            setup_logging=lambda *_args, **_kwargs: NullLogger(),
-            build_module_string=lambda *_args: "",
-            create_connection_logger=lambda *_args: NullLogger(),
-        ),
-        "config.manage_api_client": _module(
-            "config.manage_api_client",
-            DeviceNotFoundException=type("DeviceNotFoundException", (Exception,), {}),
-            DeviceBindException=type("DeviceBindException", (Exception,), {}),
-            generate_and_save_chat_title=lambda *_args, **_kwargs: None,
-        ),
-        "core.utils.prompt_manager": _module(
-            "core.utils.prompt_manager", PromptManager=object
-        ),
-        "core.utils.voiceprint_provider": _module(
-            "core.utils.voiceprint_provider", VoiceprintProvider=object
-        ),
-        "core.utils.current_time": _module(
-            "core.utils.current_time",
-            get_current_time_info=lambda: (
-                "12:00",
-                "2026-08-05",
-                "星期三",
-                "六月廿三",
-            ),
-        ),
-    }
-    originals = {name: sys.modules.get(name) for name in stubs}
-    sys.modules.update(stubs)
-    try:
-        yield importlib.import_module("core.connection")
-    finally:
-        for name, original in originals.items():
-            if original is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = original
+    # 统一使用 pytest 的隔离配置，避免全局依赖桩影响其他模块的测试。
+    return importlib.import_module("core.connection")
 
 
 class StreamingLLM:
@@ -328,9 +182,11 @@ def chat_connection(connection_module, outputs, decisions):
         connection_module.ConnectionHandler
     )
     conn.config = safety_config()
+    conn.read_config_from_api = False
     conn.session_id = "session-1"
     conn.logger = NullLogger()
     conn.dialogue = DialogueRecorder()
+    conn.dialogue_aside_filter = connection_module.DialogueAsideFilter()
     conn.tts = TTSRecorder()
     conn.llm = StreamingLLM(outputs)
     conn.memory = None
@@ -371,7 +227,7 @@ def test_blocked_input_json_user_content_never_reaches_intent_or_chat(monkeypatc
     intent_inputs = []
     stt_inputs = []
 
-    async def record_intent(_conn, text):
+    async def record_intent(_conn, text, speaker=None):
         intent_inputs.append(text)
         return False
 
@@ -404,7 +260,7 @@ def test_first_speaker_turn_checks_only_content_but_preserves_llm_payload(monkey
     conn = InputConnection(SafetyDecision.ALLOW)
     raw = '{"speaker":"小明","content":"你好"}'
 
-    async def no_intent(_conn, _text):
+    async def no_intent(_conn, _text, speaker=None):
         return False
 
     async def ignore_stt(_conn, _text):
@@ -413,10 +269,12 @@ def test_first_speaker_turn_checks_only_content_but_preserves_llm_payload(monkey
     monkeypatch.setattr(receiveAudioHandle, "handle_user_intent", no_intent)
     monkeypatch.setattr(receiveAudioHandle, "send_stt_message", ignore_stt)
 
-    asyncio.run(receiveAudioHandle.startToChat(conn, raw))
+    speaker = object()
+    asyncio.run(receiveAudioHandle.startToChat(conn, raw, speaker=speaker))
 
     assert [call["content"] for call in conn.provider.calls] == ["你好"]
     assert conn.executor.submissions[0].args[0] == raw
+    assert conn.executor.submissions[0].kwargs["speaker"] is speaker
 
 
 def test_blocked_speaker_turn_does_not_consume_first_allowed_llm_payload(monkeypatch):
@@ -427,7 +285,7 @@ def test_blocked_speaker_turn_does_not_consume_first_allowed_llm_payload(monkeyp
     conn.content_safety_gate = ContentSafetyGate(conn.provider, conn.config)
     safe_raw = '{"speaker":"小明","content":"你好"}'
 
-    async def no_intent(_conn, _text):
+    async def no_intent(_conn, _text, speaker=None):
         return False
 
     async def ignore_stt(_conn, _text):
@@ -580,6 +438,7 @@ def test_recursive_function_result_reuses_context_and_output_gate(connection_mod
         provider, safety_config(), context, "sentence-1"
     )
     recursive_calls = []
+    speaker = object()
 
     class RecursiveConnection:
         def __init__(self):
@@ -600,10 +459,14 @@ def test_recursive_function_result_reuses_context_and_output_gate(connection_mod
         depth=0,
         safety_context=context,
         output_gate=output_gate,
+        speaker=speaker,
     )
 
     assert recursive_calls == [
-        ((None,), {"depth": 1, "safety_context": context, "output_gate": output_gate})
+        (
+            (None,),
+            {"depth": 1, "safety_context": context, "output_gate": output_gate, "speaker": speaker},
+        )
     ]
 
 
@@ -654,7 +517,7 @@ def test_recursive_stream_error_discards_shared_gate_buffer_and_ends_once(
         def get_functions(self):
             return []
 
-        async def handle_llm_function_call(self, *_args):
+        async def handle_llm_function_call(self, *_args, speaker=None):
             return tool_result
 
     conn.func_handler = FunctionHandler()
@@ -757,6 +620,7 @@ def test_generated_intent_result_is_checked_before_speech(
     connection_module, monkeypatch
 ):
     handler = importlib.import_module("core.handle.intentHandler")
+    monkeypatch.setattr(handler, "send_stt_message", _async_none)
     reply = ReplyProvenance("模型回复", generated=True)
     conn = intent_connection(reply, [SafetyDecision.ALLOW])
 
@@ -782,6 +646,7 @@ def test_static_intent_fallback_bypasses_output_provider(
     connection_module, monkeypatch
 ):
     handler = importlib.import_module("core.handle.intentHandler")
+    monkeypatch.setattr(handler, "send_stt_message", _async_none)
     reply = ReplyProvenance("系统繁忙", generated=False)
     conn = intent_connection(reply, [])
 
@@ -822,7 +687,7 @@ def test_crisis_input_is_released_to_chat_and_flags_crisis_context(monkeypatch):
     conn = crisis_input_connection()
     intent_inputs = []
 
-    async def record_intent(_conn, text):
+    async def record_intent(_conn, text, speaker=None):
         intent_inputs.append(text)
         return False
 
@@ -851,7 +716,7 @@ def test_crisis_input_is_released_to_chat_and_flags_crisis_context(monkeypatch):
 def test_crisis_context_resets_on_next_non_crisis_turn(monkeypatch):
     conn = crisis_input_connection()
 
-    async def no_intent(_conn, _text):
+    async def no_intent(_conn, _text, speaker=None):
         return False
 
     async def ignore_stt(_conn, _text):

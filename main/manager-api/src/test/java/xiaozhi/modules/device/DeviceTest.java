@@ -3,6 +3,7 @@ package xiaozhi.modules.device;
 import java.util.HashMap;
 
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +18,7 @@ import xiaozhi.modules.sys.dto.SysUserDTO;
 import xiaozhi.modules.sys.service.SysUserService;
 import org.springframework.context.annotation.Import;
 import xiaozhi.common.config.TestArkServiceConfig;
+import xiaozhi.testsupport.IntegrationTestEnvironment;
 
 @Slf4j
 @Import(TestArkServiceConfig.class)
@@ -24,6 +26,11 @@ import xiaozhi.common.config.TestArkServiceConfig;
 @ActiveProfiles("dev")
 @DisplayName("设备测试")
 public class DeviceTest {
+
+    @BeforeAll
+    static void checkDependencies() {
+        IntegrationTestEnvironment.requireDatabaseAndRedis();
+    }
 
     @Autowired
     private RedisUtils redisUtils;

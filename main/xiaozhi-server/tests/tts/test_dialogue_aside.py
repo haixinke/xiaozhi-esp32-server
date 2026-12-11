@@ -2,7 +2,7 @@
 
 覆盖两层：
 - DialogueAsideFilter 流式状态机（三种定界符、跨 chunk、50 字安全阀）
-- MarkdownCleaner.clean_markdown 的无状态兜底正则（闭合段删除、星号规则顺序）
+- 完整文本的旁白过滤（闭合段删除、粗体保留）
 """
 
 from core.utils.tts import DialogueAsideFilter, MarkdownCleaner
@@ -75,19 +75,19 @@ class TestDialogueAsideFilter:
 
 class TestMarkdownCleanerAside:
     def test_fullwidth_parentheses_removed(self):
-        assert MarkdownCleaner.clean_markdown("你好（微笑）世界") == "你好世界"
+        assert DialogueAsideFilter.strip_closed_asides("你好（微笑）世界") == "你好世界"
 
     def test_halfwidth_parentheses_removed(self):
-        assert MarkdownCleaner.clean_markdown("你好(laughs)世界") == "你好世界"
+        assert DialogueAsideFilter.strip_closed_asides("你好(laughs)世界") == "你好世界"
 
     def test_star_aside_removed_not_kept_as_italic(self):
         # 旁白规则必须先于斜体规则执行，否则 *微笑* 会被保留为「微笑」
-        assert MarkdownCleaner.clean_markdown("你好*微笑*世界") == "你好世界"
+        assert DialogueAsideFilter.strip_closed_asides("你好*微笑*世界") == "你好世界"
 
     def test_unclosed_parenthesis_kept(self):
         # 无状态正则只删闭合段，未闭合原文保留
-        assert MarkdownCleaner.clean_markdown("你好（微笑") == "你好（微笑"
+        assert DialogueAsideFilter.strip_closed_asides("你好（微笑") == "你好（微笑"
 
     def test_bold_content_still_kept(self):
         # 回归：粗体仍按既有规则保留文字内容
-        assert MarkdownCleaner.clean_markdown("这很**重要**") == "这很重要"
+        assert MarkdownCleaner.clean_markdown(DialogueAsideFilter.strip_closed_asides("这很**重要**")) == "这很重要"

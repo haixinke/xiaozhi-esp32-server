@@ -86,7 +86,7 @@ def test_chat_debug_logs_only_redacted_operational_metadata(
         def get_functions(self):
             return []
 
-        async def handle_llm_function_call(self, *_args):
+        async def handle_llm_function_call(self, *_args, speaker=None):
             return tool_result
 
     conn.func_handler = FunctionHandler()
@@ -187,7 +187,7 @@ def test_recursive_response_creation_error_discards_parent_gate_buffer(
         def get_functions(self):
             return []
 
-        async def handle_llm_function_call(self, *_args):
+        async def handle_llm_function_call(self, *_args, speaker=None):
             return tool_result
 
     conn.func_handler = FunctionHandler()

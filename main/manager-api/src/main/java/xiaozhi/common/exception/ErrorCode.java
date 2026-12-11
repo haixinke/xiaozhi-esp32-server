@@ -430,4 +430,7 @@ public interface ErrorCode {
     int PDC_NFC_ASSET_NOT_LOCKED = 10526; // 手动模式资产未锁卡，禁止入库
     int PDC_NFC_LOCK_NOT_VERIFIED = 10527; // 手动模式资产锁后未完成触碰复验，禁止入库
     int PDC_NFC_LOCK_DECLARATION_REQUIRED = 10528; // 免检放行必须确认代工厂已锁卡声明
+
+    // 知识库参数校验使用独立编号，避免和蛋宝宝客户端的 10205 冲突。
+    int PARAM_VALIDATE_FAILED = 10229; // 参数校验失败（数量超限、文档归属无法确认）
 }

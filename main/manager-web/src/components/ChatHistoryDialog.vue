@@ -3,6 +3,7 @@
         :title="$t('chatHistory.with') + agentName + $t('chatHistory.dialogTitle')"
         :visible.sync="dialogVisible"
         width="80%"
+        size="large"
         :footer="false"
         :close-on-click-modal="false"
         custom-class="chat-history-dialog">
@@ -20,7 +21,7 @@
                     :class="{ active: currentSessionId === session.sessionId }" @click="selectSession(session)">
                     <img :src="getUserAvatar(session.sessionId)" class="avatar" />
                     <div class="session-info">
-                        <div class="session-time">{{ session.title || formatTime(session.createdAt) }}</div>
+                        <div class="session-time">{{ session.title || session.timeText }}</div>
                         <div class="message-count">{{ session.chatCount > 99 ? '99' : session.chatCount }}</div>
                     </div>
                 </div>
@@ -86,6 +87,7 @@
 
 <script>
 import { debounce } from '@/utils'
+import { parseLegacyDate, parseTimestamp } from '@/utils/deviceTime.mjs';
 import Api from '@/apis/api';
 import CustomDialog from '@/components/CustomDialog.vue';
 import MacAddressMask from '@/components/MacAddressMask.vue';
@@ -151,31 +153,29 @@ export default {
             if (!this.messages || this.messages.length === 0) return [];
 
             const result = [];
-            const TIME_INTERVAL = 60 * 1000; // 1分钟的时间间隔（毫秒）
+            const TIME_INTERVAL = 60 * 1000;
 
-            // 添加第一条消息的时间标记
-            if (this.messages[0]) {
+            const firstTime = this.timestampOf(this.messages[0]);
+            if (firstTime !== null) {
                 result.push({
                     type: 'time',
-                    content: this.formatTime(this.messages[this.messages.length - 1].createdAt),
+                    content: this.formatTime(firstTime),
                     id: `time-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
                 });
             }
 
-            // 处理消息列表
             for (let i = 0; i < this.messages.length; i++) {
                 const currentMessage = this.messages[i];
                 result.push(currentMessage);
 
-                // 检查是否需要添加时间标记
                 if (i < this.messages.length - 1) {
-                    const currentTime = new Date(currentMessage.createdAt).getTime();
-                    const nextTime = new Date(this.messages[i + 1].createdAt).getTime();
+                    const currentTime = this.timestampOf(currentMessage);
+                    const nextTime = this.timestampOf(this.messages[i + 1]);
 
-                    if (nextTime - currentTime > TIME_INTERVAL) {
+                    if (currentTime !== null && nextTime !== null && nextTime - currentTime > TIME_INTERVAL) {
                         result.push({
                             type: 'time',
-                            content: this.formatTime(this.messages[i + 1].createdAt),
+                            content: this.formatTime(nextTime),
                             id: `time-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
                         });
                     }
@@ -260,7 +260,10 @@ export default {
 
             Api.agent.getAgentSessions(this.agentId, params, (res) => {
                 if (res.data && res.data.data && Array.isArray(res.data.data.list)) {
-                    const list = res.data.data.list;
+                    const list = res.data.data.list.map(session => ({
+                        ...session,
+                        timeText: this.formatTime(this.timestampOf(session)),
+                    }));
                     this.hasMore = list.length === this.limit;
 
                     this.sessions = [...this.sessions, ...list];
@@ -305,7 +308,18 @@ export default {
                 }
             }, 200);
         },
+        /** 取毫秒时间戳；缺失时回退旧墙钟字段 */
+        timestampOf(record) {
+            if (!record) {
+                return null;
+            }
+            const timestamp = parseTimestamp(record.createdAtTimestamp);
+            return timestamp !== null ? timestamp : parseLegacyDate(record.createdAt);
+        },
         formatTime(timestamp) {
+            if (timestamp === null || timestamp === undefined) {
+                return '';
+            }
             const date = new Date(timestamp);
             const now = new Date();
             const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -413,7 +427,8 @@ export default {
 <style scoped>
 .chat-container {
     display: flex;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
 }
 
 .session-list {
@@ -610,10 +625,6 @@ export default {
     display: flex;
     gap: 10px;
     border-top: 1px solid #eee;
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
     background-color: white;
 }
 
@@ -624,24 +635,18 @@ export default {
 
 <style>
 .chat-history-dialog {
-    display: flex;
-    flex-direction: column;
     min-width: 700px;
-    margin: 0 !important;
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    height: 98vh;
     max-width: 85vw;
-    border-radius: 12px;
-    overflow: hidden;
+    /* 兜底，防止 size="large" 那个 height 没有生效时弹框缩成内容高度 */
+    height: calc(100vh - 20px) !important;
 }
 
 .chat-history-dialog .el-dialog__body {
     padding: 0;
     overflow: hidden;
-    height: calc(90vh - 54px);
-    /* 减去标题栏的高度 */
+    display: flex;
+    flex-direction: column;
+    /* 顶开 size="large" 默认的 100vh - 130px，让 body 真正撑到弹框底部，flex: 1 会自动填满 */
+    max-height: calc(100vh - 74px) !important;
 }
 </style>

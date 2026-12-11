@@ -7,7 +7,10 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 
+import xiaozhi.modules.agent.dto.AgentChatHistoryDTO;
+import xiaozhi.modules.agent.dto.AgentChatSessionDTO;
 import xiaozhi.modules.agent.entity.AgentChatHistoryEntity;
 
 /**
@@ -19,6 +22,16 @@ import xiaozhi.modules.agent.entity.AgentChatHistoryEntity;
  */
 @Mapper
 public interface AiAgentChatHistoryDao extends BaseMapper<AgentChatHistoryEntity> {
+
+    /**
+     * 分页查询智能体的会话列表（按 session_id 聚合）
+     */
+    IPage<AgentChatSessionDTO> selectSessionPage(@Param("page") IPage<AgentChatSessionDTO> page,
+            @Param("agentId") String agentId);
+
+    /** 查询会话消息，由 JDBC 按连接时区读取创建时间。 */
+    List<AgentChatHistoryDTO> selectSessionMessages(@Param("agentId") String agentId,
+            @Param("sessionId") String sessionId);
 
     /**
      * 根据智能体ID删除聊天历史记录

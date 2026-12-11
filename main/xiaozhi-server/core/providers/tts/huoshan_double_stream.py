@@ -2,8 +2,10 @@ import os
 import uuid
 import json
 import queue
+import ssl
 import asyncio
 import traceback
+import certifi
 import websockets
 
 from config.logger import setup_logging
@@ -202,6 +204,11 @@ class TTSProvider(TTSProviderBase):
         self.enable_ws_reuse = False if str(enable_ws_reuse_value).lower() == 'false' else True
         self.tts_text = ""
 
+        # websockets 不传 ssl 时用 Python 默认上下文，其证书路径在本机不完整，
+        # 访问火山 TTS（DigiCert 签发）会报 self-signed certificate in chain。
+        # 显式使用 certifi 的 CA bundle，与 requests/httpx 等库的信任来源保持一致。
+        self.ssl_context = ssl.create_default_context(cafile=certifi.where())
+
         model_key_msg = check_model_key("TTS", self.access_token)
         if model_key_msg:
             logger.bind(tag=TAG).error(model_key_msg)
@@ -238,7 +245,8 @@ class TTSProvider(TTSProviderBase):
                 "X-Api-Connect-Id": uuid.uuid4(),
             }
             self.ws = await websockets.connect(
-                self.ws_url, additional_headers=ws_header, max_size=1000000000
+                self.ws_url, additional_headers=ws_header, max_size=1000000000,
+                ssl=self.ssl_context
             )
             logger.bind(tag=TAG).debug("WebSocket连接建立成功")
             
@@ -789,7 +797,8 @@ class TTSProvider(TTSProviderBase):
                     "X-Api-Connect-Id": uuid.uuid4(),
                 }
                 ws = await websockets.connect(
-                    self.ws_url, additional_headers=ws_header, max_size=1000000000
+                    self.ws_url, additional_headers=ws_header, max_size=1000000000,
+                    ssl=self.ssl_context
                 )
 
                 try:

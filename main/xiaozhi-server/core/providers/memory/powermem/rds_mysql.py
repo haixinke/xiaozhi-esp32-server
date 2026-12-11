@@ -28,6 +28,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 import pymysql
+from pydantic import field_validator
 from pymysql.cursors import DictCursor
 
 from powermem.storage.base import VectorStoreBase, OutputData
@@ -79,6 +80,19 @@ class RdsMysqlVectorStoreConfig(BaseVectorStoreConfig):
     fts_weight: float = 0.5
     # 连接池外的附加 MySQL 连接参数（charset 等由本模块固定）
     connect_args: Optional[Dict[str, Any]] = None
+
+    @field_validator("port", mode="before")
+    @classmethod
+    def _coerce_port_to_str(cls, value: Any) -> Any:
+        """允许端口以数字下发（与 SDK 的 OceanBase 配置保持一致）。
+
+        配置中心 ai_model_config.config_json 里的 port 常写成数字 13306，
+        而 pydantic v2 默认不会把 int 隐式转成 str，直接报校验失败导致
+        PowerMem 初始化不成功、记忆功能整体不可用。这里在校验前统一转字符串。
+        """
+        if isinstance(value, int):
+            return str(value)
+        return value
 
 
 class RdsMysqlUserProfileStoreConfig:

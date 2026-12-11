@@ -6,6 +6,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 
@@ -15,7 +16,9 @@ import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.modules.pet.config.PetCollectionCardProperties;
 import xiaozhi.modules.pet.dao.PetCollectionCardDao;
+import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.PetCollectionCardEntity;
+import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.service.PetCollectionCardService;
 import xiaozhi.modules.pet.vo.CollectionCardVO;
 
@@ -26,6 +29,7 @@ public class PetCollectionCardServiceImpl implements PetCollectionCardService {
 
     private static final int MAX_CARDS = 10;
 
+    private final PetDao petDao;
     private final PetCollectionCardDao petCollectionCardDao;
     private final PetCollectionCardProperties petCollectionCardProperties;
 
@@ -42,8 +46,14 @@ public class PetCollectionCardServiceImpl implements PetCollectionCardService {
     }
 
     @Override
+    @Transactional
     public CollectionCardVO createCard(String petId, String prototype, String brief, String source) {
-        // 查询已有卡片
+        // 破壳也先锁宠物行，让同一宠物的查重、计数和写入串行执行。
+        PetEntity pet = petDao.selectByIdForUpdate(petId);
+        if (pet == null || pet.isDeleted()) {
+            throw new RenException(ErrorCode.PET_NOT_FOUND);
+        }
+
         QueryWrapper<PetCollectionCardEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("pet_id", petId);
         List<PetCollectionCardEntity> existing = petCollectionCardDao.selectList(wrapper);
@@ -85,7 +95,12 @@ public class PetCollectionCardServiceImpl implements PetCollectionCardService {
     private String selectNonDuplicateUrl(String prototype, List<String> usedUrls) {
         PetCollectionCardProperties.Prototype config = selectConfig(prototype);
         if (config == null || !config.hasImage()) {
-            return petCollectionCardProperties.getFallbackUrl() == null ? "" : petCollectionCardProperties.getFallbackUrl();
+            String fallbackUrl = petCollectionCardProperties.getFallbackUrl();
+            String url = fallbackUrl == null ? "" : fallbackUrl;
+            if (usedUrls.contains(url)) {
+                throw new RenException(ErrorCode.PET_COLLECTION_CARD_LIMIT_REACHED);
+            }
+            return url;
         }
 
         // 生成所有可用 URL，排除已使用的

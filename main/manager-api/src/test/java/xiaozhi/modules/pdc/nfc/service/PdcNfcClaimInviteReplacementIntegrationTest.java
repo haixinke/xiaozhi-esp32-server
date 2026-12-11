@@ -111,10 +111,7 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
     @BeforeEach
     void setUpDatabase() {
         if (!schemaInitialized) {
-            // ai_pet 演进链（12 个文件，含最新唯一索引 uk_ai_pet_user_prototype_deleted）
-            // + pdc_nfc 链（3 个文件）。全量 Liquibase 在 MySQL 8.4 上会被
-            // 202607161200（ai_pet_collection_card 键长超 3072 字节，生产 OceanBase 无此限制）阻断，
-            // 故沿用 TrustRelease 集成测试的手动 populator seam，只取本链路需要的文件。
+            // 加载领养事务所需的宠物和 NFC 表，包含宠物渠道互斥的唯一索引。
             new ResourceDatabasePopulator(
                     new ClassPathResource("db/changelog/202605071500.sql"),
                     new ClassPathResource("db/changelog/202605091600.sql"),

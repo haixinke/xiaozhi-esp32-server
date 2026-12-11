@@ -13,10 +13,14 @@ import org.springframework.context.MessageSource;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 
+import xiaozhi.common.exception.ErrorCode;
+import xiaozhi.common.exception.RenException;
 import xiaozhi.common.utils.SpringContextUtils;
 import xiaozhi.modules.pet.config.PetCollectionCardProperties;
 import xiaozhi.modules.pet.dao.PetCollectionCardDao;
+import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.PetCollectionCardEntity;
+import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.vo.CollectionCardVO;
 
 import java.util.List;
@@ -26,6 +30,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,13 +51,15 @@ class PetCollectionCardServiceImplTest {
     }
 
     @Mock private PetCollectionCardDao petCollectionCardDao;
+    @Mock private PetDao petDao;
 
     private PetCollectionCardServiceImpl service;
 
     @org.junit.jupiter.api.BeforeEach
     void setUp() {
         PetCollectionCardProperties properties = buildProperties();
-        service = new PetCollectionCardServiceImpl(petCollectionCardDao, properties);
+        when(petDao.selectByIdForUpdate("pet-1")).thenReturn(new PetEntity());
+        service = new PetCollectionCardServiceImpl(petDao, petCollectionCardDao, properties);
     }
 
     private PetCollectionCardProperties buildProperties() {
@@ -99,6 +108,25 @@ class PetCollectionCardServiceImplTest {
 
         assertThat(result.getImageUrl()).isNotEqualTo("https://oss.eggbabe.com/default-card/fish/card-fish-0.webp");
         assertThat(result.getSortOrder()).isEqualTo(1);
+
+        // 先锁宠物再读取已用 URL，后续写入受同一把锁保护。
+        var calls = inOrder(petDao, petCollectionCardDao);
+        calls.verify(petDao).selectByIdForUpdate("pet-1");
+        calls.verify(petCollectionCardDao).selectList(any(QueryWrapper.class));
+        calls.verify(petCollectionCardDao).insert(any(PetCollectionCardEntity.class));
+    }
+
+    @Test
+    @DisplayName("createCard - 默认图片已使用时拒绝创建重复卡片")
+    void createCard_fallbackAlreadyUsed_rejectsDuplicate() {
+        PetCollectionCardEntity existing = new PetCollectionCardEntity();
+        existing.setImageUrl(buildProperties().getFallbackUrl());
+        when(petCollectionCardDao.selectList(any(QueryWrapper.class))).thenReturn(List.of(existing));
+
+        assertThatThrownBy(() -> service.createCard("pet-1", "未配置图池的原型", "测试", "MILESTONE"))
+                .isInstanceOfSatisfying(RenException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.PET_COLLECTION_CARD_LIMIT_REACHED));
+        verify(petCollectionCardDao, never()).insert(any(PetCollectionCardEntity.class));
     }
 
     @Test

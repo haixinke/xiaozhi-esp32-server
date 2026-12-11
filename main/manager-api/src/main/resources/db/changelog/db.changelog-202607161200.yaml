@@ -1,0 +1,10 @@
+# 原收藏卡变更的逻辑路径与 DATABASECHANGELOG 中的记录一致。
+databaseChangeLog:
+  - logicalFilePath: db/changelog/db.changelog-master.yaml
+  - changeSet:
+      id: 202607161200
+      author: minwang
+      changes:
+        - sqlFile:
+            encoding: utf8
+            path: classpath:db/changelog/202607161200.sql

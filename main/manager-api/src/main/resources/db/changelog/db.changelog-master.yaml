@@ -858,13 +858,30 @@ databaseChangeLog:
         - sqlFile:
             encoding: utf8
             path: classpath:db/changelog/202607111500.sql
+  # 保留原变更的历史路径和校验和，改用不包含长索引的建表脚本。
+  - include:
+      file: db.changelog-202607161200.yaml
+      relativeToChangelogFile: true
+      ignore: true
   - changeSet:
-      id: 202607161200
+      id: 202612111337
       author: minwang
       changes:
         - sqlFile:
             encoding: utf8
-            path: classpath:db/changelog/202607161200.sql
+            path: classpath:db/changelog/202612111337.sql
+  - changeSet:
+      id: 202612111338
+      author: minwang
+      preConditions:
+        - onFail: MARK_RAN
+        - indexExists:
+            tableName: ai_pet_collection_card
+            indexName: uk_pet_card_image
+      changes:
+        - sqlFile:
+            encoding: utf8
+            path: classpath:db/changelog/202612111338.sql
   - changeSet:
       id: 202607161500
       author: minwang

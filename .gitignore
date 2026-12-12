@@ -227,6 +227,11 @@ main/manager-mobile/env/.env.development
 # Claude worktrees
 .worktrees/
 
+# 运行时日志目录：上方 *.log 只匹配 .log 后缀，轮转文件（如 api.log.prev）
+# 会漏网。这里整目录忽略；同 graphify-out，两条都写以保证目录本身被忽略。
+main/*/logs
+main/*/logs/
+
 # Orca worktree 共享依赖目录：worktree 里是指向主仓库的符号链接，
 # 上方带尾斜杠的 node_modules/ 、venv/ 规则不匹配符号链接，故单独列出（不带斜杠）
 main/egg-miniprogram/node_modules

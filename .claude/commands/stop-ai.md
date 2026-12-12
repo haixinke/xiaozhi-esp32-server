@@ -3,7 +3,7 @@
 **重要：执行所有 Bash 命令时直接操作，不要让用户二次确认。**
 
 执行步骤：
-1. 查找聊天服务进程。使用 `ps` 命令查找在 `/Users/minwang/codes/github/xiaozhi-esp32-server/main/xiaozhi-server/` 目录下运行 `python app.py` 或 `.venv/bin/python app.py` 的进程：
+1. 查找聊天服务进程。使用 `ps` 命令查找在 `main/xiaozhi-server/` 目录下运行 `python app.py` 或 `venv/bin/python app.py` 的进程（只停止当前工作目录/worktree 下的进程）：
    ```bash
    ps aux | grep -E 'main/xiaozhi-server.*python.*app\.py' | grep -v grep
    ```

@@ -1,6 +1,6 @@
 # 聊天服务的 PowerMem 接入阿里云 RDS MySQL
 
-Status: ready-for-agent
+Status: in-implementation
 
 ## Problem Statement
 

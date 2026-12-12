@@ -25,10 +25,12 @@ PowerMem SDK 在 asyncio.to_thread 中调用同步方法，因此不需要原生
 import json
 import logging
 import threading
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
 
 import pymysql
 from pydantic import field_validator
+from pymysql.constants import ER
 from pymysql.cursors import DictCursor
 
 from powermem.storage.base import VectorStoreBase, OutputData
@@ -166,6 +168,27 @@ class _MysqlConnection:
                 cur = self._conn.cursor()
                 cur.execute(sql, params or ())
                 return cur
+
+    @contextmanager
+    def repeatable_read_transaction(self) -> Iterator[DictCursor]:
+        """固定连接执行画像写入事务，锁定读和写入必须在同一数据库会话内。"""
+        with self._lock:
+            conn = self._conn
+            conn.ping(reconnect=True)
+            try:
+                with conn.cursor() as cur:
+                    # 仅下一事务使用 REPEATABLE READ，保留会话的 READ COMMITTED 默认值。
+                    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                    conn.begin()
+                    yield cur
+                conn.commit()
+            except BaseException:
+                # 事务中的单条语句不能走 execute() 的自动重连重试，否则会丢失锁。
+                try:
+                    conn.rollback()
+                except pymysql.MySQLError:
+                    self.close()
+                raise
 
     def close(self):
         with self._lock:
@@ -904,11 +927,28 @@ class RdsMysqlUserProfileStore(UserProfileStoreBase):
 
     def save_profile(self, user_id: str, profile_content: Optional[str] = None,
                      topics: Optional[Dict[str, Any]] = None) -> int:
-        """按 user_id upsert 画像（存在则更新，否则插入新 Snowflake ID）。"""
+        """按设备保存画像。并发首次写入时复用已提交的画像 ID。"""
+        retries = 2
+        while True:
+            try:
+                with self._conn.repeatable_read_transaction() as cur:
+                    profile_id = self._save_profile(cur, user_id, profile_content, topics)
+            except pymysql.err.OperationalError as error:
+                # 并发首写可能先取得同一间隙的锁，再在插入时死锁。重跑整个查写事务。
+                if error.args[0] != ER.LOCK_DEADLOCK or not retries:
+                    raise
+                retries -= 1
+            else:
+                logger.debug("已保存画像 user_id=%s id=%s", user_id, profile_id)
+                return profile_id
+
+    def _save_profile(self, cur: DictCursor, user_id: str, profile_content: Optional[str],
+                      topics: Optional[Dict[str, Any]]) -> int:
+        """锁定当前画像。首次保存时由 InnoDB 锁定该设备对应的索引间隙。"""
         now = serialize_datetime(get_current_datetime())
-        cur = self._conn.execute(
+        cur.execute(
             f"SELECT `{self.primary_field}` FROM `{self.table_name}` "
-            "WHERE `user_id` = %s LIMIT 1",
+            "WHERE `user_id` = %s ORDER BY `id` DESC LIMIT 1 FOR UPDATE",
             (user_id,),
         )
         existing = cur.fetchone()
@@ -923,15 +963,14 @@ class RdsMysqlUserProfileStore(UserProfileStoreBase):
                 sets.append("`topics` = %s")
                 params.append(json.dumps(topics, ensure_ascii=False))
             params.append(profile_id)
-            self._conn.execute(
+            cur.execute(
                 f"UPDATE `{self.table_name}` SET {', '.join(sets)} "
                 f"WHERE `{self.primary_field}` = %s",
                 tuple(params),
             )
-            logger.debug("已更新画像 user_id=%s id=%s", user_id, profile_id)
         else:
             profile_id = generate_snowflake_id()
-            self._conn.execute(
+            cur.execute(
                 f"INSERT INTO `{self.table_name}` "
                 f"(`{self.primary_field}`, `user_id`, `profile_content`, `topics`, "
                 "`created_at`, `updated_at`) VALUES (%s, %s, %s, %s, %s, %s)",
@@ -939,7 +978,6 @@ class RdsMysqlUserProfileStore(UserProfileStoreBase):
                  json.dumps(topics, ensure_ascii=False) if topics is not None else None,
                  now, now),
             )
-            logger.debug("已创建画像 user_id=%s id=%s", user_id, profile_id)
         return profile_id
 
     def get_profile_by_user_id(self, user_id: str) -> Optional[Dict[str, Any]]:

@@ -104,7 +104,8 @@ class _MysqlConnection:
 
     AliSQL 的向量索引（HNSW）在非 READ COMMITTED 隔离级别下会直接报错
     (ER_NOT_SUPPORTED_YET)，因此这里在建连时统一设置会话级隔离级别，
-    覆盖 MySQL 默认的 REPEATABLE-READ。
+    覆盖 MySQL 默认的 REPEATABLE-READ。断线重连（含 ping 触发的重连）
+    同样要保持该级别，否则长连接在一次网络闪断后就会退化为不可用。
     """
 
     def __init__(self, host: str, port, user: str, password: str, db_name: str,
@@ -120,6 +121,12 @@ class _MysqlConnection:
             "charset": "utf8mb4",
             "autocommit": True,
             "cursorclass": DictCursor,
+            # 隔离级别必须钉在连接参数上，原因是 execute() 里的
+            # ping(reconnect=True) 走的是 pymysql 自己的 Connection.connect()，
+            # 不会经过本模块的 _connect()，重连后会话会退回 MySQL 默认的
+            # REPEATABLE-READ，随后所有向量查询报 ER_NOT_SUPPORTED_YET。
+            # init_command 由 pymysql 在每次建连（含重连）时重放。
+            "init_command": "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
         }
         if connect_args:
             # 只允许覆盖安全字段，不允许覆盖 cursorclass/autocommit
@@ -131,7 +138,8 @@ class _MysqlConnection:
 
     def _connect(self):
         conn = pymysql.connect(**self._params)
-        # 向量索引要求的隔离级别：必须 READ COMMITTED
+        # 双保险：init_command 已在建连时设置过一次，这里再显式确认一次，
+        # 避免驱动行为变化（例如未来版本不再重放 init_command）时静默退化。
         with conn.cursor() as cur:
             cur.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
         return conn
@@ -292,9 +300,10 @@ class RdsMysqlVectorStore(VectorStoreBase):
                     f"向量维度不匹配：表 {self.collection_name} 现有 VECTOR({existing_dim})，"
                     f"配置要求 {self.embedding_model_dims}"
                 )
-            # 确保全文索引存在（旧表可能只迁了数据没建索引）
+            # 确保全文/向量索引存在（DTS 迁入的表通常只迁数据和普通索引）
             if self.hybrid_search:
                 self._ensure_fulltext_index()
+            self._ensure_vector_index()
             logger.info("沿用已存在的记忆表 %s", self.collection_name)
 
     def _existing_vector_dimension(self) -> Optional[int]:
@@ -324,6 +333,35 @@ class RdsMysqlVectorStore(VectorStoreBase):
             except Exception as e:
                 # 全文索引缺失只影响混合检索，不阻断启动
                 logger.warning("补建全文索引失败（继续以纯向量检索运行）: %s", e)
+
+    def _ensure_vector_index(self):
+        """给存量表补建 HNSW 向量索引（DTS 迁入时向量索引不会随迁）。
+
+        查询用显式距离函数 VEC_DISTANCE_EUCLIDEAN，没有索引也能出结果，
+        但带索引时优化器才能走 hnsw_index_scan（ORDER BY 距离 LIMIT N）。
+        索引缺失只影响性能不阻断功能，失败降级为警告。
+        建向量索引须 READ COMMITTED，连接层已统一设置。
+
+        判存在用 SHOW CREATE TABLE：AliSQL 的向量索引不出现在
+        SHOW INDEX / information_schema.statistics 里，只体现在建表 DDL
+        的 "VECTOR KEY `vidx`" 片段（官方客户端 SHOW CREATE 才可见）。
+        """
+        cur = self._conn.execute(f"SHOW CREATE TABLE `{self.collection_name}`")
+        row = cur.fetchone()
+        create_ddl = str(list(row.values())[1]) if row else ""
+        if "VECTOR KEY" in create_ddl:
+            return
+        try:
+            self._conn.execute(
+                f"ALTER TABLE `{self.collection_name}` ADD VECTOR INDEX `vidx` "
+                "(`embedding`) DISTANCE EUCLIDEAN"
+            )
+            logger.info("已补建向量索引 vidx（HNSW，EUCLIDEAN）")
+        except Exception as e:
+            # 索引缺失只影响检索性能（走全表精确距离），不阻断功能
+            logger.warning(
+                "补建向量索引失败（查询仍可用精确距离计算，性能走全表扫描）: %s", e
+            )
 
     # ------------------------------------------------------------------
     # PowerMem VectorStoreBase 接口
@@ -466,12 +504,17 @@ class RdsMysqlVectorStore(VectorStoreBase):
 
     def _vector_search(self, query: str, query_vector: List[float], limit: int,
                        filters: Optional[Dict]) -> list:
-        """纯向量检索：VEC_DISTANCE 精确距离 + 设备过滤，距离升序取 Top K。"""
+        """纯向量检索：VEC_DISTANCE_EUCLIDEAN 精确距离 + 设备过滤，距离升序取 Top K。
+
+        显式距离函数不依赖列上的向量索引——DTS 迁入的存量表可能只有数据
+        没有索引，两参数的 VEC_DISTANCE 在这种表上会报 "index is not found"
+        （它要从索引读距离类型）。带索引时优化器仍可用 HNSW 加速。
+        """
         params = [_vec_text(query_vector)]
         where = self._build_where(filters, params)
         sql = (
             f"SELECT {self._SELECT_COLUMNS}, "
-            f"VEC_DISTANCE(`embedding`, VEC_FROMTEXT(%s)) AS `distance` "
+            f"VEC_DISTANCE_EUCLIDEAN(`embedding`, VEC_FROMTEXT(%s)) AS `distance` "
             f"FROM `{self.collection_name}`{where} "
             "ORDER BY `distance` ASC LIMIT %s"
         )

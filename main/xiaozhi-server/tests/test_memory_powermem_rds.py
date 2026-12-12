@@ -476,3 +476,169 @@ class TestRdsMysqlLegacyRows:
         # 应用按旧 ID 删除迁入画像
         assert store.delete_profile(legacy_profile_id) is True
         assert store.get_profile_by_user_id(DEVICE_A) is None
+
+    def test_search_on_table_without_vector_index(self, clean_tables):
+        """回归（生产 7587）：DTS 迁入表无向量索引时检索不报错。
+
+        生产事故：两参数 VEC_DISTANCE 需要从列的向量索引读距离类型，
+        DTS 只迁数据不迁向量索引 → "Cannot determine distance type for
+        VEC_DISTANCE, index is not found"。修复：查询改用显式距离函数
+        VEC_DISTANCE_EUCLIDEAN（不依赖索引），初始化时补建索引。
+        """
+        import asyncio
+        import pymysql
+
+        # 先手工建一张"只有数据没有向量索引"的表（模拟 DTS 迁入形态：
+        # 迁库时 VECTOR 索引不随迁，全索引仅剩主键）
+        conn = pymysql.connect(
+            host=RDS_HOST, port=int(RDS_PORT), user=RDS_USER,
+            password=RDS_PASSWORD, database=RDS_DB, charset="utf8mb4",
+            autocommit=True,
+        )
+        with conn.cursor() as cur:
+            cur.execute("SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            cur.execute(
+                f"CREATE TABLE `{MEM_TABLE}` ("
+                "`id` BIGINT NOT NULL, "
+                f"`embedding` VECTOR({VECTOR_DIMS}) DEFAULT NULL, "
+                "`document` LONGTEXT, `metadata` JSON DEFAULT NULL, "
+                "`user_id` VARCHAR(128) DEFAULT NULL, `agent_id` VARCHAR(128) DEFAULT NULL, "
+                "`run_id` VARCHAR(128) DEFAULT NULL, `actor_id` VARCHAR(128) DEFAULT NULL, "
+                "`hash` VARCHAR(32) DEFAULT NULL, `created_at` VARCHAR(128) DEFAULT NULL, "
+                "`updated_at` VARCHAR(128) DEFAULT NULL, `category` VARCHAR(64) DEFAULT NULL, "
+                "`fulltext_content` LONGTEXT, PRIMARY KEY (`id`)"
+                ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            )
+            cur.execute(
+                f"INSERT INTO `{MEM_TABLE}` (id, embedding, document, user_id, "
+                "created_at, updated_at, fulltext_content) VALUES "
+                "(%s, VEC_FROMTEXT(%s), %s, %s, %s, %s, %s)",
+                (800000000000000001, str([0.5] * VECTOR_DIMS),
+                 "用户喜欢在周末爬山", DEVICE_A,
+                 "2026-01-01T00:00:00", "2026-01-01T00:00:00", "用户喜欢在周末爬山"),
+            )
+        conn.close()
+
+        # 初始化 provider：走"已存在表"路径，补建向量/全文索引
+        provider = _make_provider()
+        provider.role_id = DEVICE_A
+
+        # 检索不再抛 "index is not found"（本次事故的核心断言）
+        result = asyncio.run(provider.query_memory("用户周末做什么运动"))
+        assert "爬山" in result
+
+        # 补建的向量索引确实存在：AliSQL 向量索引只在 SHOW CREATE TABLE
+        # 的 "VECTOR KEY" 片段可见，不在 SHOW INDEX / statistics 里
+        store = provider.memory_client.storage.vector_store
+        ddl_cur = store._conn.execute(f"SHOW CREATE TABLE `{MEM_TABLE}`")
+        ddl = str(list(ddl_cur.fetchone().values())[1])
+        assert "VECTOR KEY" in ddl, f"向量索引未补建: {ddl}"
+
+
+# ---------------------------------------------------------------------------
+# 连接层：隔离级别必须在重连后依然成立
+# ---------------------------------------------------------------------------
+class TestRdsMysqlConnection:
+    """AliSQL 向量索引要求会话为 READ COMMITTED，断线重连后也不能退化。
+
+    回归背景：execute() 的 `ping(reconnect=True)` 分支调用的是 pymysql 自己的
+    Connection.connect()，不经过本模块的 _connect()。若只在 _connect() 里发
+    SET SESSION，一次网络闪断后会话就退回 MySQL 默认的 REPEATABLE-READ，
+    之后所有向量查询报 ER_NOT_SUPPORTED_YET。修复靠连接参数 init_command，
+    本用例守住这条约束。
+    """
+
+    @staticmethod
+    def _isolation(conn) -> str:
+        cur = conn.execute("SELECT @@transaction_isolation AS iso")
+        return cur.fetchone()["iso"]
+
+    @staticmethod
+    def _connection_id(conn) -> int:
+        cur = conn.execute("SELECT CONNECTION_ID() AS cid")
+        return cur.fetchone()["cid"]
+
+    def _make_conn(self):
+        from core.providers.memory.powermem.rds_mysql import _MysqlConnection
+
+        return _MysqlConnection(RDS_HOST, RDS_PORT, RDS_USER, RDS_PASSWORD, RDS_DB)
+
+    def _kill_from_outside(self, connection_id: int):
+        """用独立连接在服务端 KILL 目标连接，并等待其真正消失。
+
+        KILL 在服务端是异步生效的：语句返回时目标连接可能仍在
+        processlist 里。这里轮询到它消失，避免用例变成时序竞态。
+        """
+        import time
+
+        import pymysql
+
+        admin = pymysql.connect(
+            host=RDS_HOST, port=int(RDS_PORT), user=RDS_USER,
+            password=RDS_PASSWORD, database=RDS_DB, charset="utf8mb4",
+            autocommit=True,
+        )
+        try:
+            with admin.cursor() as cur:
+                cur.execute("KILL %s", (connection_id,))
+
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                with admin.cursor() as cur:
+                    cur.execute(
+                        "SELECT COUNT(*) AS n FROM information_schema.processlist "
+                        "WHERE id = %s",
+                        (connection_id,),
+                    )
+                    if cur.fetchone()[0] == 0:
+                        return
+                time.sleep(0.02)
+            raise AssertionError(f"连接 {connection_id} 在 5 秒内未被 KILL 掉")
+        finally:
+            admin.close()
+
+    def test_isolation_is_read_committed_on_new_connection(self):
+        """新建连接即为 READ COMMITTED（覆盖 MySQL 默认 REPEATABLE-READ）。"""
+        conn = self._make_conn()
+        try:
+            assert self._isolation(conn) == "READ-COMMITTED"
+        finally:
+            conn.close()
+
+    def test_isolation_survives_server_side_kill_and_reconnect(self):
+        """服务端 KILL 导致连接失效后，自动重连仍为 READ COMMITTED。
+
+        这条用例针对 execute() 里 `if not self._conn.open` 的
+        ping(reconnect=True) 分支——它调用 pymysql 自己的 Connection.connect()，
+        不经过本模块 _connect()，是原先漏设隔离级别的路径。
+
+        注意不能只靠 KILL 来触发：KILL 之后 execute() 内部的
+        except OperationalError 分支会直接调用 _connect()（分支本身是对的），
+        从而绕过 ping 分支，测不到目标路径。因此这里在 KILL 之后显式关闭
+        本地连接句柄，让下一次 execute() 必定进入 `not open` 的 ping 分支。
+        """
+        conn = self._make_conn()
+        try:
+            assert self._isolation(conn) == "READ-COMMITTED"
+            old_id = self._connection_id(conn)
+
+            self._kill_from_outside(old_id)
+            # 让 pymysql 认定连接已失效，使下一次 execute() 走 ping 重连分支
+            conn._conn.close()
+            assert not conn._conn.open
+
+            assert self._connection_id(conn) != old_id, "未发生重连，用例前提不成立"
+            assert self._isolation(conn) == "READ-COMMITTED"
+        finally:
+            conn.close()
+
+    def test_isolation_survives_explicit_reconnect(self):
+        """_connect() 显式重建连接时同样保持 READ COMMITTED。"""
+        conn = self._make_conn()
+        try:
+            old_id = self._connection_id(conn)
+            conn._conn = conn._connect()
+            assert self._connection_id(conn) != old_id
+            assert self._isolation(conn) == "READ-COMMITTED"
+        finally:
+            conn.close()

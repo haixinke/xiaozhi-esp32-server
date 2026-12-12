@@ -297,6 +297,28 @@ class TestRdsMysqlMemory:
         result = asyncio.run(provider.query_memory("用户的职业是什么"))
         assert "软件工程师" in result
 
+    def test_keyword_fallback_without_fulltext_index_is_device_scoped(self, rds_test_db):
+        """全文索引不可用时，关键词仍能召回当前设备的记忆。"""
+        provider = _make_provider(rds_test_db)
+        store = provider.memory_client.storage.vector_store
+        query_vector = [0.1] * VECTOR_DIMS
+        nearest, _, keyword_match, _ = store.insert(
+            [query_vector, [0.2] * VECTOR_DIMS, [0.9] * VECTOR_DIMS, query_vector],
+            payloads=[
+                {"user_id": DEVICE_A, "data": "用户喜欢吃火锅"},
+                {"user_id": DEVICE_A, "data": "用户周末常去爬山"},
+                {"user_id": DEVICE_A, "data": "用户养的猫叫团团"},
+                {"user_id": DEVICE_B, "data": "用户的狗也叫团团"},
+            ],
+        )
+        # 初始化后移除全文索引，让混合查询真正走降级分支。
+        # 当前设备的关键词命中排在向量 Top 2 之外，单靠向量召回无法通过。
+        store._conn.execute(f"ALTER TABLE `{MEM_TABLE}` DROP INDEX `fulltext_index_for_col_text`")
+
+        results = store.search("团团", query_vector, limit=2, filters={"user_id": DEVICE_A})
+
+        assert {result.id for result in results} == {nearest, keyword_match}
+
     def test_empty_database_behaves_cleanly(self, rds_test_db):
         """空库行为：首只宠物空记忆空画像正常聊天。"""
         import asyncio

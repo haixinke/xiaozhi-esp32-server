@@ -590,15 +590,16 @@ class RdsMysqlVectorStore(VectorStoreBase):
 
     def _like_search(self, query: str, limit: int, filters: Optional[Dict]) -> list:
         """全文索引不可用时的兜底：LIKE 子串匹配，score 固定 1.0。"""
-        params = [f"%{query}%"]
+        params: list = []
         where = self._build_where(filters, params)
+        where = f"{where} AND" if where else " WHERE"
         sql = (
             f"SELECT {self._SELECT_COLUMNS}, 1.0 AS `score` "
-            f"FROM `{self.collection_name}`"
-            f"{'WHERE' if not where else where + ' AND'} `fulltext_content` LIKE %s "
+            f"FROM `{self.collection_name}`{where} `fulltext_content` LIKE %s "
             "ORDER BY `id` DESC LIMIT %s"
         )
-        params.append(limit)
+        # 设备过滤的占位符排在 LIKE 前面，参数按 SQL 顺序追加。
+        params.extend((f"%{query}%", limit))
         cur = self._conn.execute(sql, tuple(params))
         results = []
         for row in cur.fetchall():

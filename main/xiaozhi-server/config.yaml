@@ -63,6 +63,15 @@ log:
 chat_quota:
   free_daily_limit: 30
 
+# OpenAI 兼容对话接口（POST /v1/chat/completions）
+# 密钥只写在 data/.config.yaml，配置到 config.yaml 会被提交进仓库
+open_api:
+  # 密钥对应的测试设备ID，该设备绑定的智能体决定使用的模型和提示词
+  # 每把密钥独立，便于评测时按密钥追溯调用来源
+  keys: []
+  # 智能体配置缓存秒数，避免每次请求都访问 manager-api
+  cache_ttl_seconds: 300
+
 # 使用完声音文件后删除文件(Delete the sound file when you are done using it)
 delete_audio: true
 # 没有语音输入多久后断开连接(秒)，默认2分钟，即120秒

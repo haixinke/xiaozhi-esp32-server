@@ -78,6 +78,9 @@ async def get_config_from_api_async(config):
             "auth_key": config["server"].get("auth_key", ""),
         }
     config_data["server"]["auth"] = {"enabled": auth_enabled}
+    # 对外开放接口的密钥只存在本地配置，不下发到智控台
+    if config.get("open_api"):
+        config_data["open_api"] = config["open_api"]
     # 如果服务器没有prompt_template，则从本地配置读取
     if not config_data.get("prompt_template"):
         config_data["prompt_template"] = config.get("prompt_template")

@@ -14,7 +14,7 @@
 - **聊天服务** → `main/xiaozhi-server/`
 - **后端服务** → `main/manager-api/`
 - **智控台** → `main/manager-web/`
-- **蛋宝宝小程序** → `main/egg-miniprogram/`
+- **蛋宝宝小程序** → `main/egg-miniprogram/`（已拆分为独立仓库，见下方说明）
 - **UI静态项目** → `main/eggbabe-miniprogram/`
 - **H5小游戏** → `main/games/`（嵌入蛋宝宝小程序的一系列 H5 小游戏）
 
@@ -23,10 +23,15 @@
 | `main/xiaozhi-server/` | Python 3.10 | 8000 (WS), 8003 (HTTP) | AI 核心：语音流水线 (ASR → LLM → TTS)，WebSocket 设备连接 |
 | `main/manager-api/` | Java 21 / Spring Boot 3.4.3 | 8002 (`/xiaozhi`) | 管理后台 REST API，设备注册，Python 服务端的配置来源 |
 | `main/manager-web/` | Vue.js 2 / Vue CLI | 8001 (dev) | Web 管理控制台 ("智控台") |
-| `main/egg-miniprogram/` | 微信小程序 (WXML/WXSS/JS) | — | "蛋宝宝"微信小程序：孵化类AI宠物 |
+| `main/egg-miniprogram/` | 微信小程序 (WXML/WXSS/JS) | — | "蛋宝宝"微信小程序：孵化类AI宠物（独立仓库，本仓库已忽略） |
 | `main/eggbabe-miniprogram/` | 微信小程序 (WXML/WXSS/JS) | — | "蛋宝宝"微信小程序的UI静态设计项目，非实际运行 |
 
-每个子项目的架构说明和常用命令见其目录下的 `CLAUDE.md`（`xiaozhi-server`、`manager-api`、`manager-web`、`egg-miniprogram` 已有；另见 `main/miniprogram/CLAUDE.md`）。
+每个子项目的架构说明和常用命令见其目录下的 `CLAUDE.md`（`xiaozhi-server`、`manager-api`、`manager-web` 已有；`egg-miniprogram` 的 `CLAUDE.md` 在其独立仓库内；另见 `main/miniprogram/CLAUDE.md`）。
+
+> **蛋宝宝小程序已拆分到独立仓库**：`main/egg-miniprogram/` 自 2026-12-13 起由独立 git 仓库管理，远端为 `https://github.com/haixinke/egg-miniprogram`（私有，`main` 分支），历史经 `git subtree split` 迁移。本仓库已通过 `.gitignore` 忽略该目录并取消跟踪。
+> - 修改蛋宝宝小程序代码、提交与推送，一律在 `main/egg-miniprogram/` 内进行，远端是 `origin` = `egg-miniprogram`，**不要**提交到本仓库。
+> - 本仓库的 `.gitignore` 对 `main/egg-miniprogram/` 的忽略是刻意为之，不要“修复”。
+> - 本仓库历史（拆分前）仍保留旧的小程序文件，无需清理。
 
 ## 高层架构
 

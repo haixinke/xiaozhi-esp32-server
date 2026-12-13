@@ -8,4 +8,5 @@ worktree:
   sharedDirectories:
     - main/xiaozhi-server/venv
     - main/manager-web/node_modules
-    - main/egg-miniprogram/node_modules
+    # main/egg-miniprogram 已拆分到独立仓库（github.com/haixinke/egg-miniprogram），
+    # 不再随本仓库检出，其 node_modules 无需共享。

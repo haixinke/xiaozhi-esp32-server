@@ -1,99 +1,50 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+聊天服务的全局规范统一维护在本文件中，适用于 Claude Code、Codex 等工具。新增或修改规范时只更新本文件，`AGENTS.md` 仅保留指向本文件的指引。
 
-## 项目概述
+同时遵循[仓库根目录指引](../../AGENTS.md)。除非任务涉及多个项目，均在 `main/xiaozhi-server/` 下工作。更新环境和命令说明时，请核对当前的 Dockerfile、依赖清单和测试配置。
 
-本项目是 **xiaozhi-esp32-server**，一个面向 ESP32 智能设备的 Python 语音助手后端服务器。它对外提供 WebSocket 端点用于实时音频对话，以及 HTTP 端点用于 OTA 固件升级和视觉分析。
+## 本地开发
 
-## 常用命令
+使用 Python 3.12、FFmpeg 和 Opus。以下命令在本目录的同一虚拟环境中执行。按需启用本地 ASR 时，先核对 `requirements.txt` 中对应模型的可选依赖。
 
-- **运行服务器**：`python app.py`
-- **安装依赖**：`pip install -r requirements.txt`
-- **运行性能基准测试**：`python performance_tester.py`
-- **运行测试**：`venv/bin/python -m pytest tests/`（pytest 未装进 venv 时需先 `pip install pytest`）
+| 操作 | 命令 |
+| --- | --- |
+| 安装运行依赖 | `python -m pip install -r requirements.txt` |
+| 安装测试依赖 | `python -m pip install -r requirements-dev.txt` |
+| 启动聊天服务 | `python app.py` |
+| 运行测试 | `python -m pytest tests/` |
+| 手动性能测试 | `python performance_tester.py` |
+| 构建本地镜像 | `docker build -t xiaozhi-server:local .` |
 
-`tests/` 下有 pytest 用例（`content_safety/`、`tts/`），无 pytest.ini/conftest.py，从本目录运行即可。注意 `tests/content_safety/test_aliyun_provider.py` 依赖阿里云 SDK，本地未装时 collection 报错，可用 `--ignore=tests/content_safety/test_aliyun_provider.py` 跳过；`test_chat_integration.py` 与 `test_provider_factory.py` 存在既有失败，非新改动引入。
+`docker compose up -d` 使用已发布的镜像。验证本地源码改动时，请构建并运行本地镜像。
 
-## 架构
+## 配置与服务入口
 
-### 双服务模式
+启动前准备已被 Git 忽略的 `data/.config.yaml`。不要留空，空 YAML 可能解析为 `None`。禁止提交密钥、密码、令牌、私有端点、本地模型凭据或真实用户数据，示例配置使用占位值。
 
-`app.py` 启动两个并行的 asyncio 服务：
+[配置加载器](config/config_loader.py) 根据本地文件中的 `manager-api.url` 选择模式。[HTTP 服务](core/http_server.py) 按模式注册路由。
 
-1. **WebSocketServer** (`core/websocket_server.py`，默认端口 `8000`) —— 处理来自 ESP32 设备的持久 WebSocket 连接。每个连接都会分配一个独立的 `ConnectionHandler` 实例。
-2. **SimpleHttpServer** (`core/http_server.py`，默认端口 `8003`) —— 一个 aiohttp 应用，提供：
-   - `/xiaozhi/ota/` —— OTA 固件元数据和 `.bin` 下载端点
-   - `/mcp/vision/explain` —— 视觉分析端点
+| 模式 | 配置来源 | 该模式专有的 HTTP 路由 |
+| --- | --- | --- |
+| 全模块（当前部署） | 参考 `config_from_api.yaml` 设置管理端地址和密钥，不要混入本地 `selected_module`。启动时从 `manager-api` 获取公共配置，设备接入时获取私有配置。 | `GET /internal/shared-mcp/catalog` |
+| 单模块 | 不设置 `manager-api.url`。本地配置递归覆盖 `config.yaml`，使用默认值时写入 `{}`。 | `/xiaozhi/ota/` 和 `/xiaozhi/ota/download/{filename}`，下载仅限 `data/bin/` 下的固件。 |
 
-### Provider 模式
+[app.py](app.py) 并行启动 WebSocket 和 HTTP 服务。WebSocket 默认端口为 `8000`（`server.port`），设备和蛋宝宝小程序通过 `/xiaozhi/v1/` 接入。HTTP 默认端口为 `8003`（`server.http_port`），设为 `0` 时关闭。两种模式都支持视觉分析接口 `/mcp/vision/explain`。
 
-服务器围绕 Provider 模式构建语音 AI 流水线组件。所有 Provider 位于 `core/providers/` 下，并通过 `core/utils/` 中的工厂函数实例化（`asr.py`、`tts.py`、`llm.py`、`vad.py`、`intent.py`、`memory.py`）。
+## 代码导航
 
-| 组件 | 基类 | 工厂函数 | 在 `config.yaml` 中的配置键 |
-|-----------|------------|---------|-------------------------------|
-| ASR | `ASRProviderBase` | `asr.create_instance()` | `selected_module.ASR` |
-| TTS | `TTSProviderBase` | `tts.create_instance()` | `selected_module.TTS` |
-| LLM | `LLMProviderBase` | `llm.create_instance()` | `selected_module.LLM` |
-| VAD | `VADProviderBase` | `vad.create_instance()` | `selected_module.VAD` |
-| Intent | `IntentProviderBase` | `intent.create_instance()` | `selected_module.Intent` |
-| Memory | `MemoryProviderBase` | `memory.create_instance()` | `selected_module.Memory` |
+- **连接与初始化**　[WebSocketServer](core/websocket_server.py) 按公共配置初始化共享组件，处理连接鉴权，为每个连接创建独立的 [ConnectionHandler](core/connection.py)。排查设备配置差异时，先看 `_initialize_private_config_async()` 如何应用私有配置，再看 `_initialize_components()` 如何初始化 TTS、ASR、记忆和意图等组件。
+- **文本消息**　[textHandle.py](core/handle/textHandle.py) 将消息交给 `TextMessageProcessor`，由它按消息类型查询[处理器注册表](core/handle/textMessageHandlerRegistry.py)。新增消息类型时同步检查 `core/handle/textHandler/` 中的处理器和注册项。
+- **语音对话**　[receiveAudioHandle.py](core/handle/receiveAudioHandle.py) 的 `handleAudioMessage()` 执行 VAD 并将音频交给 ASR。`startToChat()` 检查输入内容并处理意图，未被意图处理器接管的请求进入 `ConnectionHandler.chat()`。排查语音回复时检查 TTS 和 [sendAudioHandle.py](core/handle/sendAudioHandle.py)。
+- **Provider**　实现在 `core/providers/`，工厂在 `core/utils/`。从 [modules_initialize.py](core/utils/modules_initialize.py) 追踪 `selected_module` 对应的组件。视觉模型和内容安全分别查看 [vllm.py](core/utils/vllm.py) 和 [content_safety.py](core/utils/content_safety.py)。
+- **工具与插件**　[UnifiedToolHandler](core/providers/tools/unified_tool_handler.py) 协调工具调用。服务自动导入 `plugins_func/functions/` 下的插件，新插件沿用 [register_function](plugins_func/register.py) 装饰器注册。
+- **PowerMem**　先核对连接实际选用的记忆配置，再查 [PowerMem 适配器](core/providers/memory/powermem/powermem.py)。使用 `rds_mysql` 时检查[后端注册](core/providers/memory/powermem/rds_mysql.py)。需要本地 SeekDB 时运行 `docker compose -f docker-compose-oceanbase.yml up -d`。排查 SDK 内部行为时，查阅与 `requirements.txt` 所固定版本一致的源码。
 
-模块在 `core/utils/modules_initialize.py` 中按需懒加载初始化。
+## 开发与验证
 
-### 连接生命周期
-
-`ConnectionHandler` (`core/connection.py`) 是每台设备的状态机。它负责管理：
-- 音频 I/O 队列和线程
-- TTS 文本/音频队列及句子切分
-- 对话历史 (`core/utils/dialogue.py`)
-- 通过 `UnifiedToolHandler` 执行工具/函数调用
-- 认证和设备绑定状态
-
-### 消息处理
-
-通过 WebSocket 接收的文本消息由 `TextMessageHandlerRegistry` (`core/handle/textMessageHandlerRegistry.py`) 分发。支持的消息类型包括 `hello`、`listen`、`abort`、`iot`、`mcp`、`server`、`ping`。
-
-音频消息的流转路径为：`receiveAudioHandle.py` → ASR Provider → 意图识别 → LLM Provider → TTS Provider → `sendAudioHandle.py`。
-
-### 工具 / 函数
-
-`plugins_func/` 实现了一个自动发现的函数注册表：
-- `plugins_func.loadplugins.auto_import_modules("plugins_func.functions")` 会自动扫描并导入 `plugins_func/functions/` 下的所有模块
-- 使用 `@register_function(name, desc, type=ToolType.X)` 装饰器来暴露新能力
-- `UnifiedToolHandler` (`core/providers/tools/unified_tool_handler.py`) 负责协调 IoT 工具、MCP 工具、服务端插件以及服务端 MCP 工具
-
-### 配置
-
-**当前部署方式为全模块部署。** `data/.config.yaml` 配置 `manager-api.url`。聊天服务启动时从后端服务 `manager-api` 加载公共配置，设备接入时获取设备私有配置。记忆模型由设备私有配置下发，聊天服务按连接创建记忆 Provider。 [配置加载](config/config_loader.py) · [连接初始化](core/connection.py)
-
-单模块模式在 `manager-api.url` 未配置时启用。聊天服务递归合并仓库里的 `config.yaml` 和本地的 `data/.config.yaml`，本地配置优先。
-
-- 应用启动时必须存在 `data/.config.yaml` 文件
-- 单模块模式下使用 `config.yaml` 的默认配置时，将 `data/.config.yaml` 的内容写为 `{}`
-- 密钥、API Key 等敏感信息应配置在 `data/.config.yaml` 中，不要提交到版本控制
-- `data/.config.yaml` 已加入 `.gitignore`，不会被 git 跟踪
-
-### 关键目录
-
-- `core/` —— 服务器逻辑、Provider、消息处理器、工具类
-- `config/` —— 配置加载、日志设置、智控台 API 客户端
-- `plugins_func/functions/` —— 自动发现的工具函数
-- `performance_tester/` —— ASR/LLM/TTS 的独立基准测试脚本
-- `tests/` —— pytest 用例（`content_safety/` 内容安全、`tts/` 语音文本处理）
-- `models/` —— 本地模型文件（例如 `SenseVoiceSmall`）
-
-## 依赖与环境
-
-- 推荐 Python 版本：**3.12**
-- `requirements.txt` 中固定了较重的 ML 依赖：`torch==2.2.2`、`funasr==1.2.7`、`sherpa_onnx==1.12.29`、`silero_vad==6.1.0`
-- 使用 `loguru` 进行结构化日志记录
-- 使用 `websockets` 作为设备通信协议，`aiohttp` 作为 HTTP 服务框架
-
-### 数据库
-
-本地开发环境的 **OceanBase** 通过 **Docker** 容器运行（容器名 `seekdb`），用于 PowerMem 记忆模块的向量存储和知识图谱存储（需要 pyobvector 客户端）。
-
-### PowerMem SDK 源代码
-
-调试 PowerMem SDK 层问题（存储、LLM、Embedding provider、用户画像提取）时，读完整源代码：`~/codes/github/powermem-1.1.0`（PowerMem v1.1.0）。
+- 扩展 Provider 时遵循已有基类、工厂和注册方式，将行为封装在对应的 Provider 内，避免在调用方添加特例。
+- 保持异步路径非阻塞，避免在事件循环中执行阻塞式文件读写、网络请求或密集计算。
+- 除非任务明确涉及，不修改运行时生成的目录、日志、模型文件、缓存和临时数据。提交的配置、测试、脚本和文档中避免使用个人绝对路径。分享日志前先脱敏。
+- pytest 配置见 `pyproject.toml` 和 `tests/conftest.py`。局部逻辑变更优先在现有测试框架中补充并运行针对性用例。
+- 服务行为用最小可行的本地运行或定向手动检查验证。若依赖外部服务或密钥，记录实际执行的手动步骤和未验证项。`test_volmem0_api.py` 含占位配置，仅用于手动网络检查。

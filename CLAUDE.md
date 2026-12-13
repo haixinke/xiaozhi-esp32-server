@@ -1,117 +1,45 @@
 # CLAUDE.md
 
-本文件为 Claude Code (claude.ai/code) 在本仓库中工作时提供指引。
+本文件统一维护 `xiaozhi-esp32-server` 的全局规范，适用于 Claude Code、Codex 等工具。跨项目规则只更新根目录的 `CLAUDE.md`，模块专属规则只更新对应模块的 `CLAUDE.md`。各级 `AGENTS.md` 仅作为指引入口。
 
-## 项目概述
+## 项目定位
 
-本项目是 **xiaozhi-esp32-server**，为 [xiaozhi-esp32](https://github.com/78/xiaozhi-esp32) 开源智能硬件项目提供的后端服务。它为 ESP32 设备提供实时语音 AI 助手服务器，由 `main/` 下的若干子项目组成。
+按任务选择工作目录，先读对应的项目指引。下表列出本仓库跟踪的主要项目，端口为本地开发默认值。
 
-> **不考虑的项目**：`main/digital-human/` 和 `main/manager-mobile/` 在任何情况下都不在本项目工作范围内，不要阅读、修改、构建或引用它们。
+| 项目与指引 | 工作目录 | 职责与入口 |
+| --- | --- | --- |
+| [聊天服务](main/xiaozhi-server/CLAUDE.md) | `main/xiaozhi-server/` | Python 3.12，实时语音对话和 AI 模型调用。WebSocket 端口 8000，HTTP 端口 8003 |
+| [后端服务](main/manager-api/CLAUDE.md) | `main/manager-api/` | Java 21、Spring Boot，管理端与小程序业务接口、设备管理、聊天配置。HTTP 端口 8002，路径前缀 `/xiaozhi` |
+| [管理后台前端（智控台）](main/manager-web/CLAUDE.md) | `main/manager-web/` | Vue 2、Element UI，开发端口 8001 |
 
-## 子项目
+**工作范围限制**　`main/digital-human/` 和 `main/manager-mobile/` 始终排除在工作范围之外，不读取、修改、构建或引用其中的内容。
 
-在本项目中，七个子项目有约定的简称：
-- **聊天服务** → `main/xiaozhi-server/`
-- **后端服务** → `main/manager-api/`
-- **智控台** → `main/manager-web/`
-- **蛋宝宝小程序** → `main/egg-miniprogram/`（已拆分为独立仓库，见下方说明）
-- **UI静态项目** → `main/eggbabe-miniprogram/`
-- **H5小游戏** → `main/games/`（嵌入蛋宝宝小程序的一系列 H5 小游戏）
+### 独立仓库
 
-| 子项目 | 语言 / 技术栈 | 端口 | 用途 |
-|---|---|---|---|
-| `main/xiaozhi-server/` | Python 3.10 | 8000 (WS), 8003 (HTTP) | AI 核心：语音流水线 (ASR → LLM → TTS)，WebSocket 设备连接 |
-| `main/manager-api/` | Java 21 / Spring Boot 3.4.3 | 8002 (`/xiaozhi`) | 管理后台 REST API，设备注册，Python 服务端的配置来源 |
-| `main/manager-web/` | Vue.js 2 / Vue CLI | 8001 (dev) | Web 管理控制台 ("智控台") |
-| `main/egg-miniprogram/` | 微信小程序 (WXML/WXSS/JS) | — | "蛋宝宝"微信小程序：孵化类AI宠物（独立仓库，本仓库已忽略） |
-| `main/eggbabe-miniprogram/` | 微信小程序 (WXML/WXSS/JS) | — | "蛋宝宝"微信小程序的UI静态设计项目，非实际运行 |
+以下目录由 [忽略规则](.gitignore) 排除，克隆主仓库后可能不存在。进入对应目录后先用 `git rev-parse --show-toplevel` 和 `git remote get-url origin` 确认仓库归属，按该仓库的指引开发、测试、提交和推送。保留忽略规则，不将独立仓库的文件强制加入主仓库。
 
-每个子项目的架构说明和常用命令见其目录下的 `CLAUDE.md`（`xiaozhi-server`、`manager-api`、`manager-web` 已有；`egg-miniprogram` 的 `CLAUDE.md` 在其独立仓库内；另见 `main/miniprogram/CLAUDE.md`）。
+- 本项目中的“小程序”统一指**蛋宝宝小程序**，工作目录为 `main/egg-miniprogram/`，远端为 [haixinke/egg-miniprogram](https://github.com/haixinke/egg-miniprogram)。修改前阅读该目录的 `CLAUDE.md`。主仓库保留拆分前的历史，无需清理。
+- **H5 小游戏**中，「瓶空一翻」位于 `main/games/`，「今日一签」位于 `main/games/daily-fortune/`。两者分别由独立的 Git 仓库管理。
 
-> **蛋宝宝小程序已拆分到独立仓库**：`main/egg-miniprogram/` 自 2026-12-13 起由独立 git 仓库管理，远端为 `https://github.com/haixinke/egg-miniprogram`（私有，`main` 分支），历史经 `git subtree split` 迁移。本仓库已通过 `.gitignore` 忽略该目录并取消跟踪。
-> - 修改蛋宝宝小程序代码、提交与推送，一律在 `main/egg-miniprogram/` 内进行，远端是 `origin` = `egg-miniprogram`，**不要**提交到本仓库。
-> - 本仓库的 `.gitignore` 对 `main/egg-miniprogram/` 的忽略是刻意为之，不要“修复”。
-> - 本仓库历史（拆分前）仍保留旧的小程序文件，无需清理。
+## 跨服务调用
 
-## 高层架构
+- **管理与业务接口**　智控台开发服务器通过 [Vue 代理](main/manager-web/vue.config.js) 将 `/xiaozhi` 请求转给后端服务。蛋宝宝小程序也通过后端服务完成登录、领养、孵化和设备绑定。
+- **实时对话**　全模块部署下，蛋宝宝小程序通过后端服务的 `POST /xiaozhi/ota/` 获取 WebSocket 地址和凭据，再直连聊天服务。ESP32 设备也通过 WebSocket 与聊天服务交互。
+- **聊天配置**　聊天服务启动前需要本地 `main/xiaozhi-server/data/.config.yaml`。配置了 `manager-api.url` 时，[聊天服务客户端](main/xiaozhi-server/config/manage_api_client.py) 启动时请求 `/config/server-base`，设备接入时请求 `/config/agent-models`。接口由后端 [ConfigController](main/manager-api/src/main/java/xiaozhi/modules/config/controller/ConfigController.java) 提供。未配置该地址时，[配置加载器](main/xiaozhi-server/config/config_loader.py) 用本地配置递归覆盖 `config.yaml`。
+- **数据存储**　后端开发环境使用 MySQL 和 Redis，连接设置见 [application-dev.yml](main/manager-api/src/main/resources/application-dev.yml)。业务库变更通过 [Liquibase 主变更日志](main/manager-api/src/main/resources/db/changelog/db.changelog-master.yaml) 管理。聊天服务使用 PowerMem 时，按实际记忆配置确认存储后端。
 
-```
-ESP32 设备 ──WebSocket(实时音频)──► xiaozhi-server (Python AI 核心)
-egg-miniprogram (蛋宝宝小程序) ──WebSocket(OTA 取凭证后直连,破壳后语音对话)──► xiaozhi-server
-egg-miniprogram ──HTTP REST(领养/孵化/设备绑定)──► manager-api (Java Spring)
-manager-api ──HTTP(运行时配置下发)──► xiaozhi-server
-xiaozhi-server ──HTTP API──► 外部服务商 (LLM / TTS / ASR)
-manager-api ──JDBC──► Oceanbase (业务库)
-manager-api ──► Redis (缓存/会话)
-xiaozhi-server ──PowerMem SDK──► Oceanbase (记忆: 向量/图谱存储)
-```
+## 开发与验证
 
-模块角色：`xiaozhi-server` 语音流水线（ASR→LLM→TTS）；`manager-api` 管理后台 + 配置源；`egg-miniprogram` 客户端，两条链路（领养孵化走 manager-api，语音对话直连 xiaozhi-server）。
+以下命令从仓库根目录执行。模块依赖、启动步骤、定向测试和数据隔离要求见各项目指引。
 
-### 数据流 (语音交互)
+- 后端测试优先使用 [scripts/test-api.sh](scripts/test-api.sh)。例如 `bash scripts/test-api.sh WechatPhoneGateTest`。支持逗号分隔的多个类名和 `'类名#方法名'`，不传参数运行全部后端测试。脚本已显式关闭 Maven 的默认跳过测试选项。
+- [Makefile](Makefile) 提供 `make test-python`、`make test-java` 和 `make test-web`。`make test` 依次运行这三项。Python 使用当前环境的 `python`，Java 集成测试需确认隔离环境，前端会先执行 `npm ci`。复现 CI 时以 [测试工作流](.github/workflows/test.yml) 为准。
+- 只读查询开发库可用 `main/xiaozhi-server/venv/bin/python scripts/db-query.py "SHOW TABLES"`。[查询脚本](scripts/db-query.py) 依赖 PyMySQL 和 PyYAML，读取开发配置中的 JDBC 地址和凭据。它使用占位符的默认值，不读取环境变量覆盖的主机和端口。执行前确认目标库，禁止在命令行写入密码。
+- 遇到 Lombok 生成成员缺失或 worktree 未加载等 IDE 诊断时，先核对工作目录和工具链，再用对应模块的编译命令验证。例如在 `main/manager-api/` 下使用 JDK 21 运行 `mvn -q compile`。不要仅凭 IDE 提示修改业务代码。
 
-ESP32 设备 → WebSocket → `receiveAudioHandle` → ASR → 意图识别 → LLM → TTS → `sendAudioHandle` → ESP32 设备
+## 代码与协作规范
 
-Python 服务端对所有 AI 流水线组件 (ASR、TTS、LLM、VAD、意图识别、记忆) 采用 **Provider 模式**。Provider 位于 `core/providers/`，通过 `core/utils/` 中的工厂函数实例化。
-
-### 配置加载流程
-
-`xiaozhi-server` 三层配置（`config.yaml` → `data/.config.yaml` → 远程 `manager-api`）细节见 `main/xiaozhi-server/CLAUDE.md`。Java API 向 Python 服务端暴露运行时配置，使管理控制台无需重启即可调整 AI 参数。
-
-## 关键文件
-
-| 文件 | 用途 |
-|---|---|
-| `main/xiaozhi-server/config.yaml` | 服务端基础配置 (已提交) |
-| `main/xiaozhi-server/data/.config.yaml` | 本地覆盖配置和密钥 (gitignore，启动时必须存在) |
-| `main/manager-api/src/main/resources/application-dev.yml` | Java 开发环境配置 (本地 RDS MySQL（容器 `powermem-rds-test`） / Redis) |
-| `main/manager-web/vue.config.js` | Vue 构建配置，代理 `/xiaozhi` 到 `localhost:8002` |
-| `main/manager-api/src/main/resources/db/changelog/db.changelog-master.yaml` | Liquibase 迁移日志 |
-
-## 常用工具
-
-| 工具 | 用途 |
-|---|---|
-| `main/xiaozhi-server/venv/bin/python scripts/db-query.py "SELECT ..."` | 查开发库（本地 RDS MySQL，容器 `powermem-rds-test`，端口 13306）。密码从 `application-dev.yml` 读取，**禁止**在命令行 inline DB 密码。仅只读语句 (SELECT/SHOW/DESCRIBE/DESC/EXPLAIN)。本机未装 mysql 客户端。 |
-| `bash scripts/test-api.sh [TestClass]` | 跑 manager-api 测试。不传参=全模块；传类名（逗号分隔多类，或 `Class#method` 单方法）=单测。脚本已内置 `-DskipTests=false`（pom 默认跳过）和输出过滤，**优先于手写 `mvn test`**。 |
-
-
-### Comment New Code
-
-**所有新增代码需要添加注释。**
-
-- 类、接口、枚举：添加 Javadoc 说明其职责与业务语义。
-- 关键业务规则（概率、状态流转、并发幂等、边界条件等）：在对应代码处添加行内注释说明“为什么”，而非仅复述“做什么”。
-- 注释使用简洁中文；不改动既有逻辑，注释不得泄露密钥、token 等敏感信息。
-
-
-## graphify
-
-本项目在 `graphify-out/` 维护了代码知识图谱（用法由 PreToolUse hook 强制执行）。`graphify-out/` 不入库，本地按需生成；修改代码后运行 `graphify update .` 保持本地图谱最新（AST-only，无 API 成本）。
-
-**定位概念先查图**：要找出某个业务概念、字段、URL、常量属于哪个文件/类时，先 `graphify query "<概念>"` 拿到候选文件和行号，再按图读文件。比直接 `rg` 全文搜索通常省一半以上的工具调用。
-
-**不跟踪**：`graphify-out/` 已加入 `.gitignore`，图谱产物不提交、不随仓库分发；clone 或换机器后首次使用前需本地跑一次 `graphify update .` 生成。
-
-## IDE diagnostics 判别规则
-
-`<new-diagnostics>` 通道会推送 IDE 实时诊断，其中相当比例是索引噪音而非真实代码问题。按下述规则判别，避免反复重新推理：
-
-- **Lombok 索引滞后**：Java 文件报 `method undefined` / `constructor undefined` / `blank final field not initialized`，且该类用了 `@Data` / `@Builder` / `@RequiredArgsConstructor` 等 Lombok 注解 → 是 IDE 未识别 Lombok 生成代码的索引滞后，**不是真实编译错误**。
-- **Worktree 噪音**：路径含 `.worktrees/`、`ws-`（如 `ws-impl-01-*`、`xiao-impl-03`）的文件报 `non-project file, only syntax errors are reported` → 是 IDE 未把这些 worktree 当项目加载，**永远对主会话不可执行**，直接忽略。
-- **行动前必须验证**：怀疑是索引噪音时，先跑 `cd main/manager-api && mvn -q compile` 或对应模块的编译命令确认。`mvn` 通过即为噪音；`mvn` 失败才按真实错误处理。不要凭诊断文本直接改代码。
-
-## Agent skills
-
-### Issue tracker
-
-Issues 跟踪在本地 `.scratch/` 下的 markdown 文件（单人维护，不走 GitHub Issues）。See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-默认五角色同名标签：`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`。See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-单上下文布局：根 `GLOSSARY.md` + `docs/adr/`（按需懒创建）。See `docs/agents/domain.md`.
-
+- **新增代码须有简洁中文注释。** Java 类、接口、枚举用 Javadoc 说明职责和业务语义。概率、状态流转、并发、幂等和边界条件等关键逻辑就地解释设计原因。补注释时保持既有逻辑不变，不泄露密钥、令牌或用户数据。
+- **代码定位**　查找业务概念、字段、接口或常量时，先用 `graphify query "概念"` 定位候选文件，再核对源码。首次生成图谱和修改代码后运行 `graphify update .`。本地图谱 `graphify-out/` 不提交。
+- **领域文档**　沿用 [GLOSSARY.md](GLOSSARY.md) 的术语，涉及架构决策时查阅 [docs/adr/](docs/adr/)。维护方式见[领域文档指引](docs/agents/domain.md)。
+- **任务跟踪**　规格和工单默认使用本地 `.scratch/<feature-slug>/` 下的 Markdown 文件。目录结构和状态值见[工单约定](docs/agents/issue-tracker.md)与[分类标签](docs/agents/triage-labels.md)。

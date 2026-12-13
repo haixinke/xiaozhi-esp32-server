@@ -65,16 +65,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### 配置
 
-配置采用三层机制（后层覆盖前层）：
-1. **基础配置**：`config.yaml`（已提交到仓库，包含默认配置和注释说明）
-2. **本地覆盖**：`data/.config.yaml`（不受版本控制，用于存放密钥和本地覆盖配置）
-3. **智控台 API 覆盖**：如果 `data/.config.yaml` 中包含 `manager-api.url`，启动时会从远程 API 获取配置
+**当前部署方式为全模块部署。** `data/.config.yaml` 配置 `manager-api.url`。聊天服务启动时从后端服务 `manager-api` 加载公共配置，设备接入时获取设备私有配置。记忆模型由设备私有配置下发，聊天服务按连接创建记忆 Provider。 [配置加载](config/config_loader.py) · [连接初始化](core/connection.py)
 
-配置加载器在 `config/config_loader.py` 中递归合并配置，并缓存结果。
+单模块模式在 `manager-api.url` 未配置时启用。聊天服务递归合并仓库里的 `config.yaml` 和本地的 `data/.config.yaml`，本地配置优先。
 
-**重要**：
 - 应用启动时必须存在 `data/.config.yaml` 文件
-- 如果你只想使用 `config.yaml` 的默认配置，可创建一个空文件 `data/.config.yaml`
+- 单模块模式下使用 `config.yaml` 的默认配置时，将 `data/.config.yaml` 的内容写为 `{}`
 - 密钥、API Key 等敏感信息应配置在 `data/.config.yaml` 中，不要提交到版本控制
 - `data/.config.yaml` 已加入 `.gitignore`，不会被 git 跟踪
 

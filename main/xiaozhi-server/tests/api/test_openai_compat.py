@@ -44,13 +44,16 @@ class FakeProvider:
         return SafetyResult(decision=decision)
 
 
-def build_config(content_safety_provider=None, prompt=None):
+def build_config(content_safety_provider=None, prompt=None, workers=None):
+    open_api = {
+        "keys": [{"key": API_KEY, "device_id": DEVICE_ID, "note": "评测密钥1"}],
+        "cache_ttl_seconds": 60,
+    }
+    if workers is not None:
+        open_api["workers"] = workers
     return {
         "log": {"log_level": "INFO", "log_dir": "tmp", "log_file": "test.log"},
-        "open_api": {
-            "keys": [{"key": API_KEY, "device_id": DEVICE_ID, "note": "评测密钥1"}],
-            "cache_ttl_seconds": 60,
-        },
+        "open_api": open_api,
         "read_config_from_api": False,
         "LLM": {"FakeLLM": {"type": "fake", "model_name": "fake-model"}},
         "selected_module": {"LLM": "FakeLLM"},
@@ -60,9 +63,9 @@ def build_config(content_safety_provider=None, prompt=None):
     }
 
 
-def make_handler(monkeypatch, llm=None, provider=None, prompt=None):
+def make_handler(monkeypatch, llm=None, provider=None, prompt=None, workers=None):
     handler = OpenAICompatHandler(
-        build_config(content_safety_provider=provider, prompt=prompt)
+        build_config(content_safety_provider=provider, prompt=prompt, workers=workers)
     )
     monkeypatch.setattr(
         "core.api.openai_compat_handler.llm_factory.create_instance",
@@ -221,6 +224,46 @@ async def test_llm_failure_returns_500_without_leaking_details(monkeypatch):
     assert "10.0.0.1" not in json.dumps(body, ensure_ascii=False)
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"temperature": 5},
+        {"temperature": -0.1},
+        {"temperature": "abc"},
+        {"top_p": 9},
+        {"top_p": -1},
+        {"top_p": "abc"},
+    ],
+)
+async def test_out_of_range_sampling_params_rejected(monkeypatch, overrides):
+    """采样参数越界在接口层返回 400，而不是透传给上游变成 500。"""
+    handler = make_handler(monkeypatch)
+    async with await make_client(handler) as client:
+        response = await client.post(
+            "/v1/chat/completions",
+            json=payload(**overrides),
+            headers={"Authorization": f"Bearer {API_KEY}"},
+        )
+        body = await response.json()
+    assert response.status == 400
+    assert body["error"]["code"] == "invalid_request_error"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{"temperature": 0}, {"temperature": 2}, {"top_p": 0}, {"top_p": 1}],
+)
+async def test_boundary_sampling_params_accepted(monkeypatch, overrides):
+    handler = make_handler(monkeypatch)
+    async with await make_client(handler) as client:
+        response = await client.post(
+            "/v1/chat/completions",
+            json=payload(**overrides),
+            headers={"Authorization": f"Bearer {API_KEY}"},
+        )
+    assert response.status == 200
+
+
 async def test_system_prompt_prepended(monkeypatch):
     llm = FakeLLM()
     handler = make_handler(monkeypatch, llm=llm, prompt="你是蛋宝宝")
@@ -236,3 +279,13 @@ async def test_system_prompt_prepended(monkeypatch):
     # 智能体提示词会套用 agent-base-prompt.txt 模板，原提示词应在其中
     assert "你是蛋宝宝" in dialogue[0]["content"]
     assert dialogue[-1] == {"role": "user", "content": "你好"}
+
+
+@pytest.mark.parametrize(
+    "configured, expected",
+    [(None, 64), ("", 64), ("abc", 64), (0, 64), (-5, 64), (32, 32)],
+)
+def test_worker_count_falls_back_to_default(monkeypatch, configured, expected):
+    """open_api.workers 非法时回落到默认值，避免线程池建不起来。"""
+    handler = make_handler(monkeypatch, workers=configured)
+    assert handler._executor._max_workers == expected

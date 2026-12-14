@@ -13,6 +13,7 @@ import inspect
 import json
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from aiohttp import web
 
@@ -31,6 +32,7 @@ from core.utils.prompt_manager import PromptManager
 TAG = __name__
 
 DEFAULT_CACHE_TTL_SECONDS = 300
+DEFAULT_WORKERS = 64
 ALLOWED_ROLES = ("system", "user", "assistant")
 
 
@@ -47,6 +49,13 @@ class OpenAICompatHandler(BaseHandler):
         settings = config.get("open_api") or {}
         self._keys = self._build_key_index(settings.get("keys"))
         self._cache_ttl = self._read_ttl(settings.get("cache_ttl_seconds"))
+        # 单请求会占住一个线程跑完「入口护栏 + LLM + 出口护栏」（约 1.3 秒），
+        # 事件循环默认线程池按 CPU 核数生成，会把并发压到 10 余个、
+        # 达不到文档承诺的 20 QPS，因此这里用独立线程池承载请求
+        self._executor = ThreadPoolExecutor(
+            max_workers=self._read_workers(settings.get("workers")),
+            thread_name_prefix="openai-compat",
+        )
         # device_id -> (过期时间, LLM 实例, 系统提示词, 模型名)
         self._cache = {}
         self._safety_provider = create_content_safety_provider(config)
@@ -66,6 +75,14 @@ class OpenAICompatHandler(BaseHandler):
         except (TypeError, ValueError):
             return DEFAULT_CACHE_TTL_SECONDS
         return ttl if ttl > 0 else DEFAULT_CACHE_TTL_SECONDS
+
+    @staticmethod
+    def _read_workers(value) -> int:
+        try:
+            workers = int(value)
+        except (TypeError, ValueError):
+            return DEFAULT_WORKERS
+        return workers if workers > 0 else DEFAULT_WORKERS
 
     @staticmethod
     def _build_key_index(entries) -> dict:
@@ -111,11 +128,9 @@ class OpenAICompatHandler(BaseHandler):
         if error:
             return self._error(400, error, "invalid_request_error")
 
-        options = {
-            "max_tokens": self._positive_int(payload.get("max_tokens")),
-            "temperature": self._number(payload.get("temperature")),
-            "top_p": self._number(payload.get("top_p")),
-        }
+        options, error = self._normalize_options(payload)
+        if error:
+            return self._error(400, error, "invalid_request_error")
 
         device_id = entry["device_id"]
         try:
@@ -132,8 +147,10 @@ class OpenAICompatHandler(BaseHandler):
             return self._error(503, "该密钥绑定的测试设备不可用", "agent_unavailable")
 
         try:
-            result = await asyncio.to_thread(
-                self._generate, agent, messages, options, request_id
+            # 用接口专用线程池，避免与语音链路的默认池争用
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(
+                self._executor, self._generate, agent, messages, options, request_id
             )
         except Exception as exc:
             # 异常信息可能带上游地址或凭据，不返回给调用方
@@ -181,7 +198,9 @@ class OpenAICompatHandler(BaseHandler):
             private_config = await get_private_config_from_api(
                 self.config, device_id, device_id
             )
-        agent = await asyncio.to_thread(self._build_agent, private_config, device_id)
+        agent = await asyncio.get_running_loop().run_in_executor(
+            self._executor, self._build_agent, private_config, device_id
+        )
         self._cache[device_id] = (time.monotonic() + self._cache_ttl, agent)
         return agent
 
@@ -301,6 +320,23 @@ class OpenAICompatHandler(BaseHandler):
             if message["role"] == "user" and message["content"].strip():
                 return message["content"]
         return None
+
+    @staticmethod
+    def _normalize_options(payload):
+        """校验可选采样参数，超范围直接返回 400，避免透传给上游变成 500。"""
+        options = {
+            "max_tokens": OpenAICompatHandler._positive_int(payload.get("max_tokens")),
+        }
+        for name, upper in (("temperature", 2.0), ("top_p", 1.0)):
+            raw = payload.get(name)
+            if raw is None:
+                options[name] = None
+                continue
+            value = OpenAICompatHandler._number(raw)
+            if value is None or not 0 <= value <= upper:
+                return None, f"{name} 必须是 0-{upper:g} 之间的数字"
+            options[name] = value
+        return options, None
 
     @staticmethod
     def _positive_int(value):

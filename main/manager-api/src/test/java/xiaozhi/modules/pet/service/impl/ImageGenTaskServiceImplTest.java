@@ -602,7 +602,6 @@ class ImageGenTaskServiceImplTest {
         task.setFailReason("x");
         when(petDao.selectOne(any())).thenReturn(pet());
         when(taskDao.selectOne(any())).thenReturn(task);
-        when(petDao.selectOne(any())).thenReturn(pet());
 
         ImageGenTaskVO reviewing = service.getTask(USER_ID, 3L);
         assertThat(reviewing.getResultUrl()).isNull();

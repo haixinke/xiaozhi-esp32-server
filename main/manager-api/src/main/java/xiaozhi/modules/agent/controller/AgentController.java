@@ -51,7 +51,6 @@ import xiaozhi.modules.agent.service.AgentChatSummaryService;
 import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.agent.vo.AgentChatHistoryUserVO;
 import xiaozhi.modules.agent.vo.AgentInfoVO;
-import xiaozhi.modules.pet.service.PetService;
 import xiaozhi.modules.security.user.SecurityUser;
 
 @Tag(name = "智能体管理")
@@ -67,8 +66,6 @@ public class AgentController {
     private final AgentChatSummaryService agentChatSummaryService;
     private final RedisUtils redisUtils;
     private final AgentTagService agentTagService;
-    /** 旧宠物设备访问隔离：已删除宠物的智能体聊天记录与历史页面不再可见。 */
-    private final PetService petService;
 
     private void requireAgentPermission(String agentId) {
         if (!agentService.checkAgentPermission(agentId, SecurityUser.getUserId())) {
@@ -201,9 +198,6 @@ public class AgentController {
             @PathVariable("id") String id,
             @Parameter(hidden = true) @RequestParam Map<String, Object> params) {
         requireAgentPermission(id);
-        if (petService.isAgentRetired(id)) {
-            return new Result<PageData<AgentChatSessionDTO>>().ok(new PageData<>(List.of(), 0));
-        }
         params.put("agentId", id);
         PageData<AgentChatSessionDTO> page = agentChatHistoryService.getSessionListByAgentId(params);
         return new Result<PageData<AgentChatSessionDTO>>().ok(page);
@@ -222,10 +216,6 @@ public class AgentController {
         if (!agentService.checkAgentPermission(id, user.getId())) {
             return new Result<List<AgentChatHistoryDTO>>().error("没有权限查看该智能体的聊天记录");
         }
-        if (petService.isAgentRetired(id)) {
-            // ADR 0006：旧宠物已删除，历史聊天不再可见（库内记录保留）
-            return new Result<List<AgentChatHistoryDTO>>().ok(List.of());
-        }
 
         // 查询聊天记录
         List<AgentChatHistoryDTO> result = agentChatHistoryService.getChatHistoryBySessionId(id, sessionId);
@@ -243,9 +233,6 @@ public class AgentController {
         // 检查权限
         if (!agentService.checkAgentPermission(id, user.getId())) {
             return new Result<List<AgentChatHistoryUserVO>>().error("没有权限查看该智能体的聊天记录");
-        }
-        if (petService.isAgentRetired(id)) {
-            return new Result<List<AgentChatHistoryUserVO>>().ok(List.of());
         }
 
         // 查询聊天记录

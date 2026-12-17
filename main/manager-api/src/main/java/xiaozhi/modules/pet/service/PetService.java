@@ -120,16 +120,4 @@ public interface PetService extends BaseService<PetEntity> {
      * @return 用户画像
      */
     UserProfileVO getUserProfileByDeviceId(String deviceId);
-
-    /**
-     * 设备对应的宠物是否仍活跃：旧版小程序虚拟设备关联的宠物被逻辑删除或被替换后返回 false，
-     * 其他设备（实体设备或非小程序渠道）保持 true，供旧会话失效判定。
-     */
-    boolean isDevicePetActive(String deviceId);
-
-    /**
-     * 智能体是否只关联已逻辑删除宠物的旧设备：旧宠物的聊天记录与历史页面按不存在处理。
-     * 非宠物渠道智能体或仍有关联活跃宠物的智能体保持 false。
-     */
-    boolean isAgentRetired(String agentId);
 }

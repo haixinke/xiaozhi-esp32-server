@@ -379,7 +379,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         if (task == null) {
             throw new RenException(ErrorCode.IMAGE_GEN_TASK_NOT_FOUND);
         }
-        // 对应宠物已删除或不再可见时按任务不存在处理（ADR 0006），不泄露结果。
+        // 对应宠物已删除或不再可见时按任务不存在处理，不泄露结果
         PetEntity pet = findVisiblePet(userId, task.getPetId());
         if (pet == null) {
             throw new RenException(ErrorCode.IMAGE_GEN_TASK_NOT_FOUND);

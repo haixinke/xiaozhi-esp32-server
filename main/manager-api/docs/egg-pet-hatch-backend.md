@@ -167,7 +167,7 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 - 重放与错误：同账号、同资格、同指纹重放返回同一 `cardNo` 与新宠物当前快照（不再次建蛋，已破壳返回当前 `HATCHED` 状态）；同资格不同载荷返回 `10231 REUNION_CONFLICT`；已核销但新宠物已删除/被替换返回 `10232 REUNION_PET_UNAVAILABLE`（不泄露旧宠物）；资格无效、来源不符、已换宠、开关关闭或截止时间非法返回 `10230 REUNION_OFFER_INVALID`，不得自动转普通领取；未登录返回登录错误。
 - 出参 `PetReunionRedeemVO { cardNo, pet: PetVO }`：新蛋 `hatchStatus=EGG`、`acceleratedMinutes=0`、`eggNo=null`、`source=FREE`、`eggAssetKey`/`encounter` 按 01 回读（`eggAssetKey=egg-{index}`、`collected=true`、`metAt` 为服务端时间、`nickname` 为空、`cardNo` 为该证号）。
 - 与 NFC/普通领取/删除并发：共用同一用户锁串行化。NFC 先成功则旧重逢资格随原宠物删除而失效（`10230`）；重逢先成功则后续 NFC 按 ADR 0007 替换新免费蛋并保留 `ai_pet_reunion` 核销记录与证号。
-- ADR 0006 访问隔离：重逢替换后旧宠物逻辑删除，旧 `petId` 的详情/改名/破壳/孵化动作/删除、旧小程序设备 `GET /pet/detail/{deviceId}`、旧设备 OTA 凭据（`WechatPhoneGate.requirePetDeviceAccess`）、`/config/agent-models`、`/config/pet-session/active` 会话活跃检查、设备维度聊天历史/记忆/画像、智能体旧聊天记录均按不存在处理；历史数据保留在库，不级联修改设备、智能体、聊天、长期记忆、画像、写真、收藏卡与动作，实体设备不受影响。`/config/agent-models` 对 `board=wechat-egg-miniprogram` 返回 `pet_session_guard=true`，聊天服务在旧会话期间据此调用 `/config/pet-session/active`，宠物不可用时关闭旧会话。
+- 说明：旧宠物逻辑删除后，旧宠物 `petId` 的详情/改名/破壳/孵化动作/删除按不存在处理；旧设备 OTA、已签发凭据与会话失效隔离不在本期范围。
 
 ## 5. 关键实现细节
 

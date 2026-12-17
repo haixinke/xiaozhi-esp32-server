@@ -467,72 +467,12 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     public PetVO getByDeviceId(String deviceId) {
         QueryWrapper<PetEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("device_id", deviceId);
-        // 统一语义「已删除=不存在」：旧设备访问已删除宠物按不存在处理
-        wrapper.eq("deleted_at", 0);
         PetEntity pet = petDao.selectOne(wrapper);
         if (pet == null) {
             throw new RenException(ErrorCode.PET_NOT_FOUND);
         }
         refreshTodayMood(pet);
         return toVO(pet);
-    }
-
-    /**
-     * 设备仅关联已删除宠物且没有活跃宠物时视为退役：聊天历史/记忆/画像按不存在处理。
-     * 无任何宠物记录的设备保持原查询行为，不影响实体设备与存量测试。
-     */
-    private boolean isRetiredPetDevice(String deviceId) {
-        if (StringUtils.isBlank(deviceId)) {
-            return false;
-        }
-        Long active = petDao.selectCount(new QueryWrapper<PetEntity>()
-                .eq("device_id", deviceId).eq("deleted_at", 0));
-        if (active != null && active > 0) {
-            return false;
-        }
-        Long deleted = petDao.selectCount(new QueryWrapper<PetEntity>()
-                .eq("device_id", deviceId).gt("deleted_at", 0));
-        return deleted != null && deleted > 0;
-    }
-
-    @Override
-    public boolean isDevicePetActive(String deviceId) {
-        if (StringUtils.isBlank(deviceId)) {
-            return false;
-        }
-        Long active = petDao.selectCount(new QueryWrapper<PetEntity>()
-                .eq("device_id", deviceId).eq("deleted_at", 0));
-        if (active != null && active > 0) {
-            return true;
-        }
-        DeviceEntity device = deviceDao == null ? null : deviceDao.selectById(deviceId);
-        // 非小程序虚拟设备（实体设备）不参与宠物访问隔离，保持原有行为。
-        return device == null || !BOARD_WECHAT_EGG.equals(device.getBoard());
-    }
-
-    @Override
-    public boolean isAgentRetired(String agentId) {
-        if (StringUtils.isBlank(agentId) || deviceDao == null) {
-            return false;
-        }
-        List<DeviceEntity> devices = deviceDao.selectList(
-                new QueryWrapper<DeviceEntity>().eq("agent_id", agentId));
-        if (devices == null || devices.isEmpty()) {
-            return false;
-        }
-        List<String> deviceIds = devices.stream().map(DeviceEntity::getId)
-                .filter(StringUtils::isNotBlank).toList();
-        if (deviceIds.isEmpty()) {
-            return false;
-        }
-        Long active = petDao.selectCount(new QueryWrapper<PetEntity>()
-                .in("device_id", deviceIds).eq("deleted_at", 0));
-        if (active != null && active > 0) {
-            return false;
-        }
-        Long deleted = petDao.selectCount(new QueryWrapper<PetEntity>()
-                .in("device_id", deviceIds).gt("deleted_at", 0));
-        return deleted != null && deleted > 0;
     }
 
     @Override
@@ -1046,10 +986,6 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     public PageData<ChatHistoryVO> getChatHistoryByMacAddress(String macAddress, Map<String, Object> params) {
         int page = Integer.parseInt(params.get(Constant.PAGE).toString());
         int limit = Integer.parseInt(params.get(Constant.LIMIT).toString());
-        if (isRetiredPetDevice(macAddress)) {
-            // 旧设备已随宠物删除隐藏：历史数据保留在库，按不存在返回空页
-            return new PageData<>(List.of(), 0);
-        }
 
         // 构建查询条件
         QueryWrapper<AgentChatHistoryEntity> wrapper = new QueryWrapper<>();
@@ -1079,10 +1015,6 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     public PageData<MemoryVO> getMemoryByDeviceId(String deviceId, Map<String, Object> params) {
         int page = Integer.parseInt(params.get(Constant.PAGE).toString());
         int limit = Integer.parseInt(params.get(Constant.LIMIT).toString());
-        if (isRetiredPetDevice(deviceId)) {
-            // 旧设备已随宠物删除隐藏：记忆保留在库，按不存在返回空页
-            return new PageData<>(List.of(), 0);
-        }
 
         // 构建查询条件
         QueryWrapper<MemoryEntity> wrapper = new QueryWrapper<>();
@@ -1119,10 +1051,6 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
 
     @Override
     public UserProfileVO getUserProfileByDeviceId(String deviceId) {
-        if (isRetiredPetDevice(deviceId)) {
-            // 旧设备已随宠物删除隐藏：画像保留在库，按不存在处理
-            return null;
-        }
         // 构建查询条件 - 查询最新的一条用户画像
         QueryWrapper<UserProfileEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("user_id", deviceId)

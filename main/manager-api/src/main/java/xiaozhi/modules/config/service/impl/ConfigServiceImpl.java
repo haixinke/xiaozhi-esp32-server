@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import xiaozhi.common.constant.Constant;
 import xiaozhi.common.exception.ErrorCode;
@@ -54,9 +53,9 @@ import xiaozhi.modules.timbre.vo.TimbreDetailsVO;
 import xiaozhi.modules.voiceclone.entity.VoiceCloneEntity;
 import xiaozhi.modules.voiceclone.service.VoiceCloneService;
 import xiaozhi.modules.subscription.service.SubscriptionService;
-import xiaozhi.modules.wechat.service.WechatPhoneGate;
 
 @Service
+@RequiredArgsConstructor
 public class ConfigServiceImpl implements ConfigService {
     private final SysParamsService sysParamsService;
     private final DeviceService deviceService;
@@ -72,51 +71,6 @@ public class ConfigServiceImpl implements ConfigService {
     private final AgentVoicePrintDao agentVoicePrintDao;
     private final CorrectWordFileService correctWordFileService;
     private final SubscriptionService subscriptionService;
-    /** 旧版小程序设备活跃宠物门槛；可为空（单测按旧构造装配时跳过着色）。 */
-    private final WechatPhoneGate wechatPhoneGate;
-
-    /** 兼容既有单测与手工装配的 14 参数构造，不启用设备活跃宠物门槛。 */
-    public ConfigServiceImpl(SysParamsService sysParamsService, DeviceService deviceService,
-                             ModelConfigService modelConfigService, AgentService agentService,
-                             AgentTemplateService agentTemplateService, RedisUtils redisUtils,
-                             TimbreService timbreService, AgentPluginMappingService agentPluginMappingService,
-                             AgentMcpAccessPointService agentMcpAccessPointService,
-                             AgentContextProviderService agentContextProviderService,
-                             VoiceCloneService cloneVoiceService, AgentVoicePrintDao agentVoicePrintDao,
-                             CorrectWordFileService correctWordFileService,
-                             SubscriptionService subscriptionService) {
-        this(sysParamsService, deviceService, modelConfigService, agentService, agentTemplateService,
-                redisUtils, timbreService, agentPluginMappingService, agentMcpAccessPointService,
-                agentContextProviderService, cloneVoiceService, agentVoicePrintDao,
-                correctWordFileService, subscriptionService, null);
-    }
-
-    @Autowired
-    public ConfigServiceImpl(SysParamsService sysParamsService, DeviceService deviceService,
-                             ModelConfigService modelConfigService, AgentService agentService,
-                             AgentTemplateService agentTemplateService, RedisUtils redisUtils,
-                             TimbreService timbreService, AgentPluginMappingService agentPluginMappingService,
-                             AgentMcpAccessPointService agentMcpAccessPointService,
-                             AgentContextProviderService agentContextProviderService,
-                             VoiceCloneService cloneVoiceService, AgentVoicePrintDao agentVoicePrintDao,
-                             CorrectWordFileService correctWordFileService,
-                             SubscriptionService subscriptionService, WechatPhoneGate wechatPhoneGate) {
-        this.sysParamsService = sysParamsService;
-        this.deviceService = deviceService;
-        this.modelConfigService = modelConfigService;
-        this.agentService = agentService;
-        this.agentTemplateService = agentTemplateService;
-        this.redisUtils = redisUtils;
-        this.timbreService = timbreService;
-        this.agentPluginMappingService = agentPluginMappingService;
-        this.agentMcpAccessPointService = agentMcpAccessPointService;
-        this.agentContextProviderService = agentContextProviderService;
-        this.cloneVoiceService = cloneVoiceService;
-        this.agentVoicePrintDao = agentVoicePrintDao;
-        this.correctWordFileService = correctWordFileService;
-        this.subscriptionService = subscriptionService;
-        this.wechatPhoneGate = wechatPhoneGate;
-    }
 
     @Value("${chat.quota.free-daily-limit:30}")
     private int freeDailyChatLimit;
@@ -195,11 +149,6 @@ public class ConfigServiceImpl implements ConfigService {
             }
             throw new RenException(ErrorCode.OTA_DEVICE_NOT_FOUND);
         }
-        // ADR 0006：旧小程序设备关联的宠物被逻辑删除/替换后不得继续使用旧会话接入；
-        // 手机号门槛仍只由 OTA 入口校验，这里只补宠物活跃校验以免改变原私有配置行为。
-        if (wechatPhoneGate != null) {
-            wechatPhoneGate.requirePetDeviceAccess(device);
-        }
 
         // 获取智能体信息
         AgentEntity agent = agentService.getAgentById(device.getAgentId());
@@ -232,10 +181,6 @@ public class ConfigServiceImpl implements ConfigService {
         }
         // 构建返回数据
         Map<String, Object> result = new HashMap<>();
-        // 旧版小程序虚拟设备需要聊天服务在后续会话中持续校验宠物是否仍活跃。
-        if (BOARD_WECHAT_EGG.equals(device.getBoard())) {
-            result.put("pet_session_guard", true);
-        }
         // 获取单台设备每天最多输出字数
         String deviceMaxOutputSize = sysParamsService.getValue("device_max_output_size", true);
         result.put("device_max_output_size", deviceMaxOutputSize);

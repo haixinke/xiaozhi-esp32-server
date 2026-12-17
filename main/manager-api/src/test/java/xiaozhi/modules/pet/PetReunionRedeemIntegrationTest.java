@@ -722,10 +722,6 @@ class PetReunionRedeemIntegrationTest extends MySqlContainerSupport {
         assertCode(() -> petService.deleteByUserId(userId, "pet-old"), ErrorCode.PET_NOT_FOUND);
         assertCode(() -> hatchActionService.recordHatchAction(userId, "pet-old",
                 hatchActionDto("NICKNAME", "延迟动作")), ErrorCode.PET_NOT_FOUND);
-        // 旧设备详情按不存在
-        assertCode(() -> petService.getByDeviceId(oldDevice), ErrorCode.PET_NOT_FOUND);
-        // 旧设备徽章/会话活跃判定为 false
-        assertThat(petService.isDevicePetActive(oldDevice)).isFalse();
 
         // 原宠未复活，仍只保留逻辑删除标记；新宠未被延迟更新覆盖
         assertThat(petDao.selectById("pet-old").getDeletedAt()).isGreaterThan(0L);

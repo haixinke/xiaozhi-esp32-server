@@ -33,15 +33,4 @@ public class PetContextController {
             @RequestHeader(value = "device-id", required = false) String deviceId) {
         return new Result<Map<String, String>>().ok(petService.buildRealtimeContext(deviceId));
     }
-
-    /**
-     * 旧会话活跃校验：旧版小程序虚拟设备关联的宠物被逻辑删除或替换后返回 false，
-     * 聊天服务据此关闭已建立的旧会话，实体设备保持 true。
-     */
-    @GetMapping("/pet-session/active")
-    @Operation(summary = "查询设备对应宠物是否仍可继续会话")
-    public Result<Boolean> petSessionActive(
-            @RequestHeader(value = "device-id", required = false) String deviceId) {
-        return new Result<Boolean>().ok(petService.isDevicePetActive(deviceId));
-    }
 }

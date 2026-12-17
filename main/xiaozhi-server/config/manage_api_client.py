@@ -340,25 +340,6 @@ async def check_chat_quota(mac_address: str) -> Optional[Dict]:
         return {"allowed": True, "remaining": -1, "total": ManageApiClient.free_daily_chat_limit}
 
 
-async def check_pet_session_active(mac_address: str) -> Optional[bool]:
-    """查询旧设备关联宠物是否仍活跃（ADR 0006 已删除宠物的会话失效）。
-
-    网络异常或接口不可用时返回 True（保持现有会话），只有服务端明确返回 false 才关闭。
-    """
-    instance = ManageApiClient._get_instance()
-    if instance is None:
-        return True
-    try:
-        return await instance._execute_async_request(
-            "GET",
-            "/config/pet-session/active",
-            headers={"device-id": mac_address},
-        )
-    except Exception as e:
-        print(f"宠物会话状态检查失败: {e}")
-        return True
-
-
 def init_service(config):
     ManageApiClient(config)
 

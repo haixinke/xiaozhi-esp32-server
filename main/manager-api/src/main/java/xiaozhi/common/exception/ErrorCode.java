@@ -389,6 +389,11 @@ public interface ErrorCode {
     int IMAGE_GEN_PHOTO_URL_INVALID = 10226; // 图片地址不合法
     int IMAGE_GEN_CHECK_SUBMIT_FAILED = 10227; // 内容安全校验提交失败，请稍后再试
 
+    // 免费宠物重逢相关错误码
+    int REUNION_OFFER_INVALID = 10230; // 重逢资格失效、已换宠、来源不符或标识无效
+    int REUNION_CONFLICT = 10231; // 已用资格提交了不同内容
+    int REUNION_PET_UNAVAILABLE = 10232; // 已核销的新宠物不再可见
+
     // 用户反馈相关错误码
     int FEEDBACK_SUBMIT_TOO_FREQUENTLY = 10330; // 反馈提交过于频繁，请稍后再试
     int FEEDBACK_NOT_FOUND = 10331; // 反馈记录不存在

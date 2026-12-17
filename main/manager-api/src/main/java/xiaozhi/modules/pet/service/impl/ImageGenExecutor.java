@@ -70,6 +70,7 @@ public class ImageGenExecutor {
     private final RestTemplate restTemplate;
     private final OssService ossService;
     private final WechatMediaCheckService mediaCheckService;
+    private final ImageGenCallbackCache callbackCache;
 
     /** 跳过微信内容审核：仅限本地调试（审核回调打不到本地），生产必须为 false */
     @Value("${pet.image-gen.skip-media-check:false}")
@@ -83,7 +84,8 @@ public class ImageGenExecutor {
             ObjectProvider<ArkService> arkServiceProvider,
             RestTemplate restTemplate,
             OssService ossService,
-            WechatMediaCheckService mediaCheckService) {
+            WechatMediaCheckService mediaCheckService,
+            ImageGenCallbackCache callbackCache) {
         this.imageGenTaskDao = imageGenTaskDao;
         this.wechatUserDao = wechatUserDao;
         this.petDao = petDao;
@@ -93,6 +95,7 @@ public class ImageGenExecutor {
         this.restTemplate = restTemplate;
         this.ossService = ossService;
         this.mediaCheckService = mediaCheckService;
+        this.callbackCache = callbackCache;
     }
 
     @Async("taskExecutor")
@@ -148,7 +151,7 @@ public class ImageGenExecutor {
                         .set("counted", 1)
                         .set("result_url", resultUrl));
                 if (rows > 0) {
-                    log.warn("AI生图跳过结果审核直接成功（仅限本地调试）taskId={}, resultUrl={}", taskId, resultUrl);
+                    log.warn("AI生图跳过结果审核直接成功（仅限本地调试）taskId={}", taskId);
                 }
                 return;
             }
@@ -171,7 +174,15 @@ public class ImageGenExecutor {
                 log.info("AI生图任务状态已迁移，跳过推进 taskId={}", taskId);
                 return;
             }
-            log.info("AI生图生成完成待审核 taskId={}, resultUrl={}", taskId, resultUrl);
+            // 结果图审核回调可能先于 result_trace_id 落库到达：从缓存取回并补处理
+            Boolean early = callbackCache.poll(resultTraceId);
+            if (early != null) {
+                int applied = ImageGenTaskTransitions.applyResultCheck(imageGenTaskDao, taskId, early);
+                if (applied > 0) {
+                    log.info("AI生图结果图审核{} taskId={}", early ? "通过" : "驳回", taskId);
+                }
+            }
+            log.info("AI生图生成完成待审核 taskId={}", taskId);
         } catch (Exception e) {
             log.error("AI生图执行异常 taskId={}", taskId, e);
             failTask(taskId, "生成失败，请重试");
@@ -238,13 +249,15 @@ public class ImageGenExecutor {
         return wechatUser.getOpenid();
     }
 
-    /** 条件更新为 FAILED：仅在非终态时生效，避免覆盖并发回调的结果 */
+    /** 条件更新为 FAILED：仅在非终态时生效，避免覆盖并发回调的结果，并释放当日预占 */
     private void failTask(Long taskId, String failReason) {
         int rows = imageGenTaskDao.update(null, new UpdateWrapper<ImageGenTaskEntity>()
                 .eq("id", taskId)
-                .in("status", ImageGenTaskStatus.RUNNING.name(), ImageGenTaskStatus.REVIEWING.name())
+                .in("status", ImageGenTaskStatus.PENDING.name(), ImageGenTaskStatus.RUNNING.name(),
+                        ImageGenTaskStatus.REVIEWING.name())
                 .set("status", ImageGenTaskStatus.FAILED.name())
-                .set("fail_reason", failReason));
+                .set("fail_reason", failReason)
+                .set("counted", 0));
         if (rows > 0) {
             log.info("AI生图任务失败 taskId={}, reason={}", taskId, failReason);
         }

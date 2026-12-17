@@ -73,6 +73,7 @@ import xiaozhi.modules.pet.config.PetAvatarProperties;
 import xiaozhi.modules.pet.config.PetCollectionCardProperties;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.config.PetEggAssetsProperties;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetReunionProperties;
 import xiaozhi.modules.pet.config.PetSceneProperties;
 import xiaozhi.modules.pet.dao.HatchActionDao;
@@ -942,6 +943,11 @@ class PetReunionRedeemIntegrationTest extends MySqlContainerSupport {
                     "egg-5", "https://oss.eggbabe.com/egg-assets/v1/egg-5.png",
                     "egg-6", "https://oss.eggbabe.com/egg-assets/v1/egg-6.png"));
             return properties;
+        }
+
+        @Bean
+        NaturalLessonPolicy naturalLessonPolicy() {
+            return new NaturalLessonPolicy(false);
         }
 
         @Bean

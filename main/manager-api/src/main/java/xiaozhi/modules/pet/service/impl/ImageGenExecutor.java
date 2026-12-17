@@ -26,6 +26,7 @@ import com.volcengine.ark.runtime.service.ArkService;
 import lombok.extern.slf4j.Slf4j;
 import xiaozhi.common.oss.OssService;
 import xiaozhi.modules.pet.config.SeedreamProperties;
+import xiaozhi.modules.pet.constant.ImageGenScene;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
 import xiaozhi.modules.pet.dao.PetDao;
@@ -51,6 +52,9 @@ public class ImageGenExecutor {
      * prompt 模板：用户照片作背景基底（真实人物保留），IP 形象一致性 + 尺寸/位置/光影与背景和谐，
      * 预置文案图内渲染。Spike 样张见 docs/image-gen/implementation-plan.md。
      */
+    private static final String NATURAL_LESSON_PROMPT_TEMPLATE = """
+            以第一张用户上传的照片作为真实场景；            将第二张图片中的蛋宝宝形象（完整的蛋壳）自然融入这个场景，蛋壳的图案、颜色、比例与闭合外形必须与参考图保持一致；            蛋壳必须完整闭合，不得出现裂纹、破壳、动物肢体或任何已破壳形象；            协调蛋壳与场景的透视、光影、遮挡关系，使其看起来真实地存在于这个场景中；            蛋壳的尺寸适中，与画面中的物体比例协调，不过大喧宾夺主，也不过小难以辨认；            画面中渲染中文文字「%s」，文字采用可爱的涂鸦风格：手写体字形，像随手画上去的涂鸦贴纸，            笔画略带歪扭俏皮感，不过文字不能歪扭过度，让人看不懂文字，颜色活泼明快，与整体画面氛围协调。""";
+
     private static final String PROMPT_TEMPLATE = """
             以第一张用户上传的照片为画面基底，完整保留照片中的真实场景、人物与细节；\
             照片中若有人物，保留其面部与形象特征，不得虚化、替换或删除；\
@@ -70,6 +74,7 @@ public class ImageGenExecutor {
     private final RestTemplate restTemplate;
     private final OssService ossService;
     private final WechatMediaCheckService mediaCheckService;
+    private final ImageGenCallbackCache callbackCache;
 
     /** 跳过微信内容审核：仅限本地调试（审核回调打不到本地），生产必须为 false */
     @Value("${pet.image-gen.skip-media-check:false}")
@@ -83,7 +88,8 @@ public class ImageGenExecutor {
             ObjectProvider<ArkService> arkServiceProvider,
             RestTemplate restTemplate,
             OssService ossService,
-            WechatMediaCheckService mediaCheckService) {
+            WechatMediaCheckService mediaCheckService,
+            ImageGenCallbackCache callbackCache) {
         this.imageGenTaskDao = imageGenTaskDao;
         this.wechatUserDao = wechatUserDao;
         this.petDao = petDao;
@@ -93,6 +99,7 @@ public class ImageGenExecutor {
         this.restTemplate = restTemplate;
         this.ossService = ossService;
         this.mediaCheckService = mediaCheckService;
+        this.callbackCache = callbackCache;
     }
 
     @Async("taskExecutor")
@@ -148,7 +155,7 @@ public class ImageGenExecutor {
                         .set("counted", 1)
                         .set("result_url", resultUrl));
                 if (rows > 0) {
-                    log.warn("AI生图跳过结果审核直接成功（仅限本地调试）taskId={}, resultUrl={}", taskId, resultUrl);
+                    log.warn("AI生图跳过结果审核直接成功（仅限本地调试）taskId={}", taskId);
                 }
                 return;
             }
@@ -171,7 +178,15 @@ public class ImageGenExecutor {
                 log.info("AI生图任务状态已迁移，跳过推进 taskId={}", taskId);
                 return;
             }
-            log.info("AI生图生成完成待审核 taskId={}, resultUrl={}", taskId, resultUrl);
+            // 结果图审核回调可能先于 result_trace_id 落库到达：从缓存取回并补处理
+            Boolean early = callbackCache.poll(resultTraceId);
+            if (early != null) {
+                int applied = ImageGenTaskTransitions.applyResultCheck(imageGenTaskDao, taskId, early);
+                if (applied > 0) {
+                    log.info("AI生图结果图审核{} taskId={}", early ? "通过" : "驳回", taskId);
+                }
+            }
+            log.info("AI生图生成完成待审核 taskId={}", taskId);
         } catch (Exception e) {
             log.error("AI生图执行异常 taskId={}", taskId, e);
             failTask(taskId, "生成失败，请重试");
@@ -184,8 +199,14 @@ public class ImageGenExecutor {
      * 条件更新兼作并发护栏：任务已迁出 RUNNING 时返回 null，调用方放弃生成。
      */
     private String generateAndStoreCaption(ImageGenTaskEntity task) {
-        PetEntity pet = petDao.selectById(task.getPetId());
-        String caption = photoCaptionService.drawCaption(pet != null ? pet.getPrototype() : null);
+        String caption;
+        if (isNaturalLesson(task)) {
+            // 自然课使用独立短句池，静态选取、不走 LLM，不受宠物当前状态影响
+            caption = photoCaptionService.drawNaturalLessonCaption(task.getId() == null ? 0L : task.getId());
+        } else {
+            PetEntity pet = petDao.selectById(task.getPetId());
+            caption = photoCaptionService.drawCaption(pet != null ? pet.getPrototype() : null);
+        }
         int rows = imageGenTaskDao.update(null, new UpdateWrapper<ImageGenTaskEntity>()
                 .eq("id", task.getId())
                 .eq("status", ImageGenTaskStatus.RUNNING.name())
@@ -197,12 +218,15 @@ public class ImageGenExecutor {
         return caption;
     }
 
+    /** 按任务场景与模板版本分流：自然课使用独立提示词，旧任务空模板版本沿用普通写真模板。 */
     private String callSeedream(ArkService arkService, ImageGenTaskEntity task) {
-        String prompt = String.format(PROMPT_TEMPLATE, task.getCaption());
+        String template = isNaturalLesson(task) ? NATURAL_LESSON_PROMPT_TEMPLATE : PROMPT_TEMPLATE;
+        String prompt = String.format(template, task.getCaption());
         GenerateImagesRequest request = GenerateImagesRequest.builder()
                 .model(seedreamProperties.getModel())
                 .prompt(prompt)
-                // 多图参考：第一张用户照片（场景/氛围），第二张 IP 参考图（形象一致性）
+                // 多图参考：第一张用户照片（场景/氛围），第二张形象参考图
+                // （普通写真为原型 IP 参考图；自然课为受理时快照的蛋图素材）
                 .image(List.of(task.getPhotoUrl(), task.getIpImageUrl()))
                 .responseFormat(ResponseFormat.Url)
                 .size(seedreamProperties.getSize())
@@ -214,6 +238,10 @@ public class ImageGenExecutor {
             return null;
         }
         return response.getData().get(0).getUrl();
+    }
+
+    private static boolean isNaturalLesson(ImageGenTaskEntity task) {
+        return ImageGenScene.NATURAL_LESSON.getCode().equals(task.getScene());
     }
 
     private byte[] downloadImage(String imageUrl) {
@@ -238,13 +266,15 @@ public class ImageGenExecutor {
         return wechatUser.getOpenid();
     }
 
-    /** 条件更新为 FAILED：仅在非终态时生效，避免覆盖并发回调的结果 */
+    /** 条件更新为 FAILED：仅在非终态时生效，避免覆盖并发回调的结果，并释放当日预占 */
     private void failTask(Long taskId, String failReason) {
         int rows = imageGenTaskDao.update(null, new UpdateWrapper<ImageGenTaskEntity>()
                 .eq("id", taskId)
-                .in("status", ImageGenTaskStatus.RUNNING.name(), ImageGenTaskStatus.REVIEWING.name())
+                .in("status", ImageGenTaskStatus.PENDING.name(), ImageGenTaskStatus.RUNNING.name(),
+                        ImageGenTaskStatus.REVIEWING.name())
                 .set("status", ImageGenTaskStatus.FAILED.name())
-                .set("fail_reason", failReason));
+                .set("fail_reason", failReason)
+                .set("counted", 0));
         if (rows > 0) {
             log.info("AI生图任务失败 taskId={}, reason={}", taskId, failReason);
         }

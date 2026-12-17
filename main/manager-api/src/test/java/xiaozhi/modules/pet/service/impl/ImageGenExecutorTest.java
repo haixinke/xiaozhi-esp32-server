@@ -71,16 +71,19 @@ class ImageGenExecutorTest {
     private WechatMediaCheckService mediaCheckService;
 
     private ImageGenExecutor executor;
+    private ImageGenCallbackCache callbackCache;
 
     @BeforeEach
     void setUp() {
+        callbackCache = new ImageGenCallbackCache();
         SeedreamProperties seedreamProperties = new SeedreamProperties();
         seedreamProperties.setKey("test-key");
         seedreamProperties.setModel("doubao-seedream-test");
         seedreamProperties.setSize("2K");
 
         executor = new ImageGenExecutor(taskDao, wechatUserDao, petDao, photoCaptionService,
-                seedreamProperties, arkServiceProvider, restTemplate, ossService, mediaCheckService);
+                seedreamProperties, arkServiceProvider, restTemplate, ossService, mediaCheckService,
+                callbackCache);
 
         // lenient：非 RUNNING 态等用例不走到这些桩
         lenient().when(arkServiceProvider.getIfAvailable()).thenReturn(arkService);
@@ -166,6 +169,80 @@ class ImageGenExecutorTest {
     }
 
     @Test
+    @DisplayName("generate - 自然课：使用独立模板与受理时蛋图快照，文案取自静态短句池不调 LLM")
+    void generate_naturalLesson_usesEggSnapshotAndNaturalTemplate() {
+        ImageGenTaskEntity task = task(ImageGenTaskStatus.RUNNING.name());
+        task.setScene("natural_lesson");
+        task.setTemplateVersion("natural-lesson-v1");
+        task.setIpImageUrl("https://oss.eggbabe.com/egg-assets/v1/egg-5.png");
+        task.setCaption("");
+        when(taskDao.selectById(7L)).thenReturn(task);
+        when(photoCaptionService.drawNaturalLessonCaption(7L)).thenReturn("壳里看花开");
+        ImagesResponse response = new ImagesResponse();
+        ImagesResponse.Image image = new ImagesResponse.Image();
+        image.setUrl(GENERATED_URL);
+        response.setData(List.of(image));
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
+        byte[] bytes = { 1, 2, 3 };
+        when(restTemplate.exchange(eq(URI.create(GENERATED_URL)), eq(HttpMethod.GET),
+                any(HttpEntity.class), eq(byte[].class))).thenReturn(ResponseEntity.ok(bytes));
+        WechatUserEntity wechatUser = new WechatUserEntity();
+        wechatUser.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+        when(mediaCheckService.mediaCheckAsync(eq(RESULT_OSS_URL), eq("openid-1"))).thenReturn("trace-result-nl");
+        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+
+        executor.generate(7L);
+
+        ArgumentCaptor<GenerateImagesRequest> requestCaptor = ArgumentCaptor.forClass(GenerateImagesRequest.class);
+        verify(arkService).generateImages(requestCaptor.capture());
+        GenerateImagesRequest request = requestCaptor.getValue();
+        // 第一张用户照片作场景，第二张受理时快照的蛋图作形象约束
+        assertThat(request.getImage()).containsExactly(task.getPhotoUrl(),
+                "https://oss.eggbabe.com/egg-assets/v1/egg-5.png");
+        assertThat(request.getPrompt()).contains("壳里看花开")
+                .contains("完整的蛋壳")
+                .contains("不得出现裂纹")
+                .contains("不得出现裂纹、破壳、动物肢体或任何已破壳形象");
+        // 自然课不走普通写真模板及文案生成
+        assertThat(request.getPrompt()).doesNotContain("保留其面部与形象特征");
+        verify(photoCaptionService, never()).drawCaption(anyString());
+        verify(photoCaptionService).drawNaturalLessonCaption(7L);
+    }
+
+    @Test
+    @DisplayName("generate - 普通写真与历史空模板版本沿用旧模板与原型 IP 参考图")
+    void generate_portrait_keepsLegacyTemplate() {
+        ImageGenTaskEntity task = task(ImageGenTaskStatus.RUNNING.name());
+        task.setScene(null);
+        task.setTemplateVersion(null);
+        when(taskDao.selectById(7L)).thenReturn(task);
+        ImagesResponse response = new ImagesResponse();
+        ImagesResponse.Image image = new ImagesResponse.Image();
+        image.setUrl(GENERATED_URL);
+        response.setData(List.of(image));
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
+        byte[] bytes = { 1, 2, 3 };
+        when(restTemplate.exchange(eq(URI.create(GENERATED_URL)), eq(HttpMethod.GET),
+                any(HttpEntity.class), eq(byte[].class))).thenReturn(ResponseEntity.ok(bytes));
+        WechatUserEntity wechatUser = new WechatUserEntity();
+        wechatUser.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+        when(mediaCheckService.mediaCheckAsync(eq(RESULT_OSS_URL), eq("openid-1"))).thenReturn("trace-result-p");
+        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+
+        executor.generate(7L);
+
+        ArgumentCaptor<GenerateImagesRequest> requestCaptor = ArgumentCaptor.forClass(GenerateImagesRequest.class);
+        verify(arkService).generateImages(requestCaptor.capture());
+        GenerateImagesRequest request = requestCaptor.getValue();
+        assertThat(request.getPrompt()).contains("保留其面部与形象特征").contains("好运连连")
+                .doesNotContain("完整的蛋壳");
+        verify(photoCaptionService).drawCaption("锦鲤");
+        verify(photoCaptionService, never()).drawNaturalLessonCaption(org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @Test
     @DisplayName("generate - 文案落库时任务已迁出RUNNING，放弃生成不调Seedream")
     void generate_captionStoreConflict_aborts() {
         when(taskDao.selectById(7L)).thenReturn(task(ImageGenTaskStatus.RUNNING.name()));
@@ -202,6 +279,38 @@ class ImageGenExecutorTest {
         verify(taskDao, org.mockito.Mockito.atLeastOnce()).update(isNull(), captor.capture());
         assertThat(captor.getValue().getParamNameValuePairs())
                 .containsValue(ImageGenTaskStatus.FAILED.name());
+    }
+
+    @Test
+    @DisplayName("generate - 结果审核回调早于 trace_id 落库时，绑定后从缓存补处理")
+    void generate_earlyResultCallback_appliedAfterBind() {
+        ImageGenTaskEntity task = task(ImageGenTaskStatus.RUNNING.name());
+        when(taskDao.selectById(7L)).thenReturn(task);
+        ImagesResponse response = new ImagesResponse();
+        ImagesResponse.Image image = new ImagesResponse.Image();
+        image.setUrl(GENERATED_URL);
+        response.setData(List.of(image));
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
+        byte[] bytes = { 1, 2, 3 };
+        when(restTemplate.exchange(eq(URI.create(GENERATED_URL)), eq(HttpMethod.GET),
+                any(HttpEntity.class), eq(byte[].class))).thenReturn(ResponseEntity.ok(bytes));
+        WechatUserEntity wechatUser = new WechatUserEntity();
+        wechatUser.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+        when(mediaCheckService.mediaCheckAsync(eq(RESULT_OSS_URL), eq("openid-1"))).thenAnswer(inv -> {
+            callbackCache.remember("trace-result-early", true);
+            return "trace-result-early";
+        });
+        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+
+        executor.generate(7L);
+
+        ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
+        // 三次 update：文案落库 + 推进 REVIEWING + 早到回调补处理 SUCCEEDED
+        verify(taskDao, org.mockito.Mockito.times(3)).update(isNull(), captor.capture());
+        assertThat(captor.getAllValues().get(2).getParamNameValuePairs())
+                .containsValue(ImageGenTaskStatus.SUCCEEDED.name())
+                .containsValue(1);
     }
 
     private static ImageGenTaskEntity task(String status) {

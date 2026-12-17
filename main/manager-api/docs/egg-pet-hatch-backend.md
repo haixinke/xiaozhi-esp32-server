@@ -109,6 +109,7 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 - 行为：先校验相遇参数（如有）→ 按账号领养名额规则（已有任意未删除宠物则 `PET_ALREADY_EXISTS`）→ prototype 后端随机（锦鲤/玉兔，**选蛋外观不参与原型分配**）→ 建 `ai_pet`（EGG、`device_id=null`、设 Model X 基线、不生成档案、`source=FREE`）→ 若提交了相遇字段，同事务写入 `ai_pet_encounter`（`egg_index`、`egg_asset_key=egg-{index}`、`gift_type`、`trait`、`beats` JSON、服务端 `met_at`、`collected=1`）。旧版空请求不产生相遇记录。
 - 出参 `PetVO`（前端 stage=waiting），含 `eggAssetKey` 与可空 `encounter`（无相遇记录为 `null`）。
 - 相遇回读：`GET /pet/list`、`GET /pet/{id}` 及返回宠物的写接口（adopt/hatch/hatch-action/update/scene/重逢 redeem 等）都会补充 `eggAssetKey` 与 `encounter`，按本人归属批量读取（避免 N+1）。`encounter` 字段：`eggIndex`、`gift`、`trait`、`beats`、`metAt`、`collected`、`nickname`（首次成功的 `NICKNAME` 动作载荷，缺失为空串，后续改名不影响）、`cardNo`（仅重逢核销新宠回填该次核销的 `keeper_no`，普通免费领取/NFC/无核销记录为 null）。无记录的存量宠物不返回虚构 `encounter`。
+- 自然课合影能力：`PetVO.naturalLessonEnabled` 由 `NaturalLessonPolicy` 与 `pet.image-gen.natural-lesson-enabled`（默认 false，`PET_IMAGE_GEN_NATURAL_LESSON_ENABLED` 覆盖）决定，同时要求本人未删除、`hatchStatus=EGG`、来源 `FREE`/`NFC` 且 `eggAssetKey` 可解析到受控蛋图素材；列表与详情批量在内存判断，缺失素材或开关关闭为 false，旧后端缺字段时小程序默认隐藏入口。课程完成（`LESSON`，课程值「自然课」）不受该字段影响。
 - 蛋图解析：`PetEggAssetResolver` 读取 `pet.egg-assets`（`egg-0`..`egg-6` 映射到受控、可供模型读取的版本化 URL，默认 `https://oss.eggbabe.com/egg-assets/v1/egg-N.png`，可由配置覆盖）。免费领取/重逢按相遇记录的 `eggIndex` 解析；NFC 蛋及其他无相遇记录宠物按原型默认蛋图（锦鲤 `egg-0`、玉兔 `egg-1`）。配置缺失或对应 URL 为空时 `eggAssetKey` 为空，依赖蛋图的能力（如自然课合影）需据此关闭。
 
 

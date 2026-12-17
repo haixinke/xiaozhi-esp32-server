@@ -105,7 +105,8 @@ public class WechatMsgCallbackController {
             String traceId = xpath(doc, "/xml/trace_id");
             // suggest: pass / review / risky；仅 pass 视为通过，其余保守按驳回处理
             String suggest = xpath(doc, "/xml/result/suggest");
-            log.info("收到mediaCheck审核结果 traceId={}, suggest={}", traceId, suggest);
+            // 审核标识不写入日志，仅记录结论
+            log.info("收到mediaCheck审核结果 suggest={}", suggest);
             imageGenTaskService.handleMediaCheckResult(traceId, "pass".equalsIgnoreCase(suggest));
         } catch (Exception e) {
             // 回调处理失败不重推（任务侧有 24h 超时兜底），记录日志即可

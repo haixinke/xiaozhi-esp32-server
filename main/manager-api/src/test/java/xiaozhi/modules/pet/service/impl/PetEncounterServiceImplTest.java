@@ -15,6 +15,7 @@ import org.mockito.quality.Strictness;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.support.MessageSourceMockSupport;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.config.PetEggAssetsProperties;
 import xiaozhi.modules.pet.dao.HatchActionDao;
@@ -56,17 +57,25 @@ class PetEncounterServiceImplTest {
     @Mock private PetReunionDao reunionDao;
 
     private PetEncounterServiceImpl service;
+    private PetEggAssetsProperties properties;
+    private PetEggAssetResolver resolver;
 
     @BeforeEach
     void setUp() {
-        PetEggAssetsProperties properties = new PetEggAssetsProperties();
+        properties = new PetEggAssetsProperties();
         Map<String, String> assets = new LinkedHashMap<>();
         for (int i = 0; i <= 6; i++) {
             assets.put("egg-" + i, "https://oss.eggbabe.com/egg-assets/v1/egg-" + i + ".png");
         }
         properties.setEggAssets(assets);
+        resolver = new PetEggAssetResolver(properties);
         service = new PetEncounterServiceImpl(encounterDao, hatchActionDao,
-                new PetEggAssetResolver(properties), new ObjectMapper(), reunionDao);
+                resolver, new NaturalLessonPolicy(true), new ObjectMapper(), reunionDao);
+    }
+
+    private PetEncounterServiceImpl serviceWith(boolean enabled, PetEggAssetResolver eggResolver) {
+        return new PetEncounterServiceImpl(encounterDao, hatchActionDao, eggResolver,
+                new NaturalLessonPolicy(enabled), new ObjectMapper());
     }
 
     private PetEncounterDTO encounter(String gift, String trait, List<Object> beats) {
@@ -315,5 +324,77 @@ class PetEncounterServiceImplTest {
         pet.setUserId(42L);
         pet.setPrototype(prototype);
         return pet;
+    }
+
+    @Test
+    @DisplayName("naturalLessonEnabled：开关开启且来源 FREE/NFC、孵化中、蛋图可用时才为 true")
+    void naturalLessonEnabled_requiresSwitchStateSourceAndAsset() {
+        PetEntity freeEgg = pet("pet-1", "锦鲤");
+        freeEgg.setHatchStatus("EGG");
+        freeEgg.setSource("FREE");
+        PetEntity nfcEgg = pet("pet-2", "玉兔");
+        nfcEgg.setHatchStatus("EGG");
+        nfcEgg.setSource("NFC");
+        PetEntity deviceEgg = pet("pet-3", "锦鲤");
+        deviceEgg.setHatchStatus("EGG");
+        deviceEgg.setSource("DEVICE_BIRTH");
+        PetEntity hatched = pet("pet-4", "锦鲤");
+        hatched.setHatchStatus("HATCHED");
+        hatched.setSource("FREE");
+        PetEntity deleted = pet("pet-5", "锦鲤");
+        deleted.setHatchStatus("EGG");
+        deleted.setSource("FREE");
+        deleted.setDeletedAt(123L);
+        List<PetEntity> pets = List.of(freeEgg, nfcEgg, deviceEgg, hatched, deleted);
+        List<PetVO> vos = new ArrayList<>();
+        for (int i = 0; i < pets.size(); i++) {
+            vos.add(new PetVO());
+        }
+        when(encounterDao.selectList(any(QueryWrapper.class))).thenReturn(List.of());
+        when(hatchActionDao.selectList(any(QueryWrapper.class))).thenReturn(List.of());
+
+        service.enrich(42L, pets, vos);
+
+        assertThat(vos.get(0).isNaturalLessonEnabled()).isTrue();
+        assertThat(vos.get(1).isNaturalLessonEnabled()).isTrue();
+        assertThat(vos.get(2).isNaturalLessonEnabled()).isFalse();
+        assertThat(vos.get(3).isNaturalLessonEnabled()).isFalse();
+        assertThat(vos.get(4).isNaturalLessonEnabled()).isFalse();
+
+        // 开关关闭：一律 false
+        PetEncounterServiceImpl disabled = serviceWith(false, resolver);
+        List<PetVO> offVos = new ArrayList<>(List.of(new PetVO(), new PetVO()));
+        disabled.enrich(42L, List.of(freeEgg, nfcEgg), offVos);
+        assertThat(offVos).allSatisfy(vo -> assertThat(vo.isNaturalLessonEnabled()).isFalse());
+
+        // 蛋图素材缺失：对应宠物关闭
+        PetEggAssetsProperties partial = new PetEggAssetsProperties();
+        partial.setEggAssets(Map.of("egg-1", "https://oss.eggbabe.com/egg-assets/v1/egg-1.png"));
+        PetEncounterServiceImpl missingAsset = serviceWith(true, new PetEggAssetResolver(partial));
+        List<PetVO> missingVos = new ArrayList<>(List.of(new PetVO(), new PetVO()));
+        missingAsset.enrich(42L, List.of(freeEgg, nfcEgg), missingVos);
+        assertThat(missingVos.get(0).isNaturalLessonEnabled()).isFalse();
+        assertThat(missingVos.get(1).isNaturalLessonEnabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("resolveEggAssetKey/Url：有相遇记录按 eggIndex，否则原型默认；缺失返回 null")
+    void resolveEggAssetKeyAndUrl() {
+        PetEntity pet = pet("pet-1", "锦鲤");
+        when(encounterDao.selectOne(any(QueryWrapper.class))).thenReturn(null);
+        assertThat(service.resolveEggAssetKey(pet)).isEqualTo("egg-0");
+        assertThat(service.resolveEggAssetUrl(pet))
+                .isEqualTo("https://oss.eggbabe.com/egg-assets/v1/egg-0.png");
+
+        PetEncounterEntity row = new PetEncounterEntity();
+        row.setPetId("pet-1");
+        row.setEggIndex(4);
+        when(encounterDao.selectOne(any(QueryWrapper.class))).thenReturn(row);
+        assertThat(service.resolveEggAssetKey(pet)).isEqualTo("egg-4");
+        assertThat(service.resolveEggAssetUrl(pet))
+                .isEqualTo("https://oss.eggbabe.com/egg-assets/v1/egg-4.png");
+
+        PetEncounterServiceImpl empty = serviceWith(true, new PetEggAssetResolver(new PetEggAssetsProperties()));
+        assertThat(empty.resolveEggAssetUrl(pet)).isNull();
     }
 }

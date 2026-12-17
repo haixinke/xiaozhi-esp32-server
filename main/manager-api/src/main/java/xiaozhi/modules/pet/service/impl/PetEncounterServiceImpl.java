@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.dao.HatchActionDao;
 import xiaozhi.modules.pet.dao.PetEncounterDao;
@@ -48,23 +49,27 @@ public class PetEncounterServiceImpl implements PetEncounterService {
     private final PetEncounterDao encounterDao;
     private final HatchActionDao hatchActionDao;
     private final PetEggAssetResolver eggAssetResolver;
+    private final NaturalLessonPolicy naturalLessonPolicy;
     private final ObjectMapper objectMapper;
     /** 重逢核销记录：用于回读该次重逢对应的天使饲养员证号，可为空（仅普通领取场景）。 */
     private final PetReunionDao petReunionDao;
 
-    /** 仅普通领取场景（测试）使用的构造，无重逢证号回读。 */
+    /** 兼容仅需相遇回读的调用方，不启用重逢证号读取（证号恒为空）。 */
     public PetEncounterServiceImpl(PetEncounterDao encounterDao, HatchActionDao hatchActionDao,
-                                   PetEggAssetResolver eggAssetResolver, ObjectMapper objectMapper) {
-        this(encounterDao, hatchActionDao, eggAssetResolver, objectMapper, null);
+                                   PetEggAssetResolver eggAssetResolver,
+                                   NaturalLessonPolicy naturalLessonPolicy, ObjectMapper objectMapper) {
+        this(encounterDao, hatchActionDao, eggAssetResolver, naturalLessonPolicy, objectMapper, null);
     }
 
     @Autowired
     public PetEncounterServiceImpl(PetEncounterDao encounterDao, HatchActionDao hatchActionDao,
-                                   PetEggAssetResolver eggAssetResolver, ObjectMapper objectMapper,
+                                   PetEggAssetResolver eggAssetResolver,
+                                   NaturalLessonPolicy naturalLessonPolicy, ObjectMapper objectMapper,
                                    PetReunionDao petReunionDao) {
         this.encounterDao = encounterDao;
         this.hatchActionDao = hatchActionDao;
         this.eggAssetResolver = eggAssetResolver;
+        this.naturalLessonPolicy = naturalLessonPolicy;
         this.objectMapper = objectMapper;
         this.petReunionDao = petReunionDao;
     }
@@ -190,7 +195,10 @@ public class PetEncounterServiceImpl implements PetEncounterService {
             PetEncounterVO encounterVO = row == null
                     ? null : toEncounterVO(row, nicknameByPet.get(pet.getId()), cardNoByPet.get(pet.getId()));
             vo.setEncounter(encounterVO);
-            vo.setEggAssetKey(eggAssetResolver.resolveKey(pet, encounterVO));
+            String eggAssetKey = eggAssetResolver.resolveKey(pet, encounterVO);
+            vo.setEggAssetKey(eggAssetKey);
+            // 能力字段由开关、宠物状态、来源与蛋图可用性共同决定；批量在内存判断，避免 N+1
+            vo.setNaturalLessonEnabled(naturalLessonPolicy.canGenerate(pet, eggAssetKey));
         }
     }
 
@@ -212,6 +220,29 @@ public class PetEncounterServiceImpl implements PetEncounterService {
             }
         }
         return cardNoByPet;
+    }
+
+    @Override
+    public String resolveEggAssetKey(PetEntity pet) {
+        if (pet == null) {
+            return null;
+        }
+        PetEncounterEntity row = null;
+        if (pet.getId() != null) {
+            row = encounterDao.selectOne(new QueryWrapper<PetEncounterEntity>()
+                    .eq("pet_id", pet.getId())
+                    .last("limit 1"));
+        }
+        if (row != null) {
+            // 有相遇记录时只按记录中的选蛋编号解析，不用原型默认图覆盖
+            return eggAssetResolver.assetKeyForIndex(row.getEggIndex());
+        }
+        return eggAssetResolver.assetKeyForPrototype(pet.getPrototype());
+    }
+
+    @Override
+    public String resolveEggAssetUrl(PetEntity pet) {
+        return eggAssetResolver.urlForKey(resolveEggAssetKey(pet));
     }
 
     /** 批量读取每只宠物首次成功的 NICKNAME 动作，并从载荷提取 name 字段。 */

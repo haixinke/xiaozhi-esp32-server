@@ -44,7 +44,8 @@ public class ImageGenController {
         if (userId == null) {
             throw new RenException(ErrorCode.USER_NOT_LOGIN);
         }
-        return new Result<ImageGenTaskVO>().ok(imageGenTaskService.createTask(userId, dto.getPetId(), dto.getPhotoUrl()));
+        return new Result<ImageGenTaskVO>().ok(imageGenTaskService.createTask(
+                userId, dto.getPetId(), dto.getPhotoUrl(), dto.getScene(), dto.getRequestId()));
     }
 
     @GetMapping("/tasks/{taskId}")

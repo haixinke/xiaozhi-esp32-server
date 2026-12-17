@@ -21,6 +21,24 @@
 - 本项目中的“小程序”统一指**蛋宝宝小程序**，工作目录为 `main/egg-miniprogram/`，远端为 [haixinke/egg-miniprogram](https://github.com/haixinke/egg-miniprogram)。修改前阅读该目录的 `CLAUDE.md`。主仓库保留拆分前的历史，无需清理。
 - **H5 小游戏**中，「瓶空一翻」位于 `main/games/`，「今日一签」位于 `main/games/daily-fortune/`。两者分别由独立的 Git 仓库管理。
 
+### Orca 双仓库工作树
+
+在 macOS 或 Linux 上使用 Git 2.38+ 和 Python 3。主目录检出 `egg-dev`，提前克隆小程序到上述路径并按其指引安装 Git Hook。Orca 从包含 [orca.yaml](orca.yaml) 和配套脚本的本地 `egg-dev` 新建工作树，启用 Setup。脚本从小程序最新 `origin/main` 创建 `orca/<主项目开发分支>`，完成后再启动 Agent。两个仓库分别测试、暂存和提交，主项目不会收录小程序文件。
+
+下列命令均从**功能工作树根目录**执行。
+
+| 命令 | 行为 |
+| --- | --- |
+| `bash scripts/orca-setup.sh` | 补建或核对小程序工作树。遇到同名保留分支时停止，不覆盖已有提交。 |
+| `bash scripts/orca-status.sh` | 查看两个仓库的分支、工作区状态和未合入提交数。远端信息以本地缓存为准。 |
+| `bash scripts/orca-merge.sh` | 预检工作区和冲突，将主项目合入本地 `egg-dev`，不推送主项目。小程序有提交时，推送开发分支并用已登录的 GitHub CLI 创建或复用 PR，检查通过后按指定提交合入远端 `main`。 |
+
+只有联动命令会处理两个仓库，可将它保存为 Orca 项目快捷命令。主目录需要合入新提交时必须干净。两次合并独立生效，PR 等待检查、审批或出现错误时保留工作树，处理后重跑同一命令。脚本使用合并提交核对历史，手动 squash 或 rebase 会使原提交无法通过归档检查。
+
+归档时启用 Archive Hook，使用 Orca CLI 删除时带 `--run-hooks`。有未提交文件或提交尚未合入对应目标时会停止。检查通过后只清理小程序工作树，保留分支，外层工作树由 Orca 删除。不要跳过失败的钩子，主项目忽略的小程序目录可能随之丢失。
+
+运行 `python3 -m unittest discover -s scripts/tests -p 'test_orca*.py'` 验证工作流。测试需要 PyYAML，使用临时 Git 仓库和模拟的 GitHub CLI。
+
 ## 跨服务调用
 
 - **管理与业务接口**　智控台开发服务器通过 [Vue 代理](main/manager-web/vue.config.js) 将 `/xiaozhi` 请求转给后端服务。蛋宝宝小程序也通过后端服务完成登录、领养、孵化和设备绑定。

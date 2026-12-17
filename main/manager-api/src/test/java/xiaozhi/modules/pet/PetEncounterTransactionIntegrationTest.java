@@ -256,7 +256,9 @@ class PetEncounterTransactionIntegrationTest extends MySqlContainerSupport {
                                                 xiaozhi.modules.pet.dao.HatchActionDao hatchActionDao,
                                                 PetEggAssetResolver resolver) {
             PetEncounterServiceImpl delegate = new PetEncounterServiceImpl(
-                    encounterDao, hatchActionDao, resolver, new com.fasterxml.jackson.databind.ObjectMapper());
+                    encounterDao, hatchActionDao, resolver,
+                    new xiaozhi.modules.pet.config.NaturalLessonPolicy(false),
+                    new com.fasterxml.jackson.databind.ObjectMapper());
             return new PetEncounterService() {
                 @Override
                 public xiaozhi.modules.pet.service.PetEncounterRequest validate(
@@ -281,6 +283,16 @@ class PetEncounterTransactionIntegrationTest extends MySqlContainerSupport {
                 @Override
                 public void enrich(Long userId, List<PetEntity> pets, List<PetVO> vos) {
                     delegate.enrich(userId, pets, vos);
+                }
+
+                @Override
+                public String resolveEggAssetKey(PetEntity pet) {
+                    return delegate.resolveEggAssetKey(pet);
+                }
+
+                @Override
+                public String resolveEggAssetUrl(PetEntity pet) {
+                    return delegate.resolveEggAssetUrl(pet);
                 }
             };
         }

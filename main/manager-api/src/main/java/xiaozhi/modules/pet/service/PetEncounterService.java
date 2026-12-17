@@ -26,4 +26,15 @@ public interface PetEncounterService {
      * 调用方保证 pets 与 vos 顺序一致且均属于 userId。
      */
     void enrich(Long userId, List<PetEntity> pets, List<PetVO> vos);
+
+    /**
+     * 解析单只宠物当前蛋图资源标识（有相遇记录按选蛋编号，无记录按原型默认图）；
+     * 配置缺失或无法解析时返回 null。
+     */
+    String resolveEggAssetKey(PetEntity pet);
+
+    /**
+     * 解析单只宠物当前蛋图素材 URL（受控、可供模型读取）；缺失时返回 null。
+     */
+    String resolveEggAssetUrl(PetEntity pet);
 }

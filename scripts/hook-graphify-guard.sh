@@ -10,8 +10,8 @@ CMD=$(echo "$INPUT" | jq -r '.tool_input.command // .tool_input.pattern // empty
 
 # ---- 检查 2：Bash 裸用 grep/cat/head/tail/sed/awk（硬拦截） ----
 if echo "$INPUT" | jq -e '.tool_input.command // empty' >/dev/null 2>&1; then
-  # 豁免：node_modules / 日志文件，Grep 工具反而不合适（慢/不搜依赖目录）
-  if ! echo "$CMD" | grep -qE 'node_modules/|\.log\b|/logs/'; then
+  # 豁免：node_modules / 日志与会话文件 / Agent 工具数据，Grep 工具反而不合适（慢/不搜依赖目录）
+  if ! echo "$CMD" | grep -qE 'node_modules/|\.log\b|\.jsonl\b|/logs/|\.claude/'; then
     # 只拦命令开头的裸调用（^\s*cmd），管道/&& 之后的不拦；rg 豁免
     if echo "$CMD" | grep -qE '^\s*(/\S+/)?(grep|cat|head|tail|sed|awk)\s' && ! echo "$CMD" | grep -qE '^\s*(/\S+/)?rg\s'; then
       echo "优先用专用工具：Grep（搜索）、Read（读文件）、Edit（改文件），不要在 Bash 里直接 grep/cat/head/tail/sed/awk。确属合理用途（如处理命令输出）请加管道或注释说明。" >&2

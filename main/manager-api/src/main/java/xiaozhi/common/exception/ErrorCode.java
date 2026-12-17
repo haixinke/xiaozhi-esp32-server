@@ -389,6 +389,9 @@ public interface ErrorCode {
     int IMAGE_GEN_PHOTO_URL_INVALID = 10226; // 图片地址不合法
     int IMAGE_GEN_CHECK_SUBMIT_FAILED = 10227; // 内容安全校验提交失败，请稍后再试
 
+    // 宠物相遇信息校验
+    int PET_ENCOUNTER_INVALID = 10233; // 选蛋或相遇参数不合法
+
     // 用户反馈相关错误码
     int FEEDBACK_SUBMIT_TOO_FREQUENTLY = 10330; // 反馈提交过于频繁，请稍后再试
     int FEEDBACK_NOT_FOUND = 10331; // 反馈记录不存在

@@ -103,9 +103,14 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 ## 4. 端点契约（均已落地）
 
 ### 4.1 `POST /pet/adopt`（鉴权 normal）
-- 入参 `PetAdoptDTO { inviteCode @NotBlank }`
-- 行为：先检查邀请码渠道名额（账号未通过邀请码领养过宠物，唯一索引并发兜底）→ prototype 后端随机（锦鲤/玉兔，与 inviteCode 解耦）→ 建 `ai_pet`（EGG、`device_id=null`、设 Model X 基线、不生成档案）→ `InviteService.consume(inviteCode, userId)`（幂等；无效码抛异常 → 外层事务回滚 insert，不产生孤儿蛋）
-- 出参 `PetVO`（前端 stage=waiting）
+
+- 入参 `PetAdoptDTO`：请求体允许为空（空请求体、空对象均可），`inviteCode` 仅为兼容旧客户端保留，服务端忽略不核销。地图版免费领取可选同时提供 `eggIndex`（0–6 整数，0 有效）与 `encounter`（白名单 `gift`/`trait`/`beats`）。
+- `encounter` 白名单：`gift` 必填（`music`/`crayon`/`shell`/`blanket`）、`trait` 必填（活泼/慢热/好奇/温柔）、`beats` 缺省空数组，最多 8 个整数毫秒、非空时从 0 开始严格递增且末值 ≤ 6000。`eggIndex` 与 `encounter` 须同时提供或同时省略；只传其一、越界编号或非法枚举/节拍抛 `PET_ENCOUNTER_INVALID`（10233），不建宠物也不写残缺记录。
+- 行为：先校验相遇参数（如有）→ 按账号领养名额规则（已有任意未删除宠物则 `PET_ALREADY_EXISTS`）→ prototype 后端随机（锦鲤/玉兔，**选蛋外观不参与原型分配**）→ 建 `ai_pet`（EGG、`device_id=null`、设 Model X 基线、不生成档案、`source=FREE`）→ 若提交了相遇字段，同事务写入 `ai_pet_encounter`（`egg_index`、`egg_asset_key=egg-{index}`、`gift_type`、`trait`、`beats` JSON、服务端 `met_at`、`collected=1`）。旧版空请求不产生相遇记录。
+- 出参 `PetVO`（前端 stage=waiting），含 `eggAssetKey` 与可空 `encounter`（无相遇记录为 `null`）。
+- 相遇回读：`GET /pet/list`、`GET /pet/{id}` 及返回宠物的写接口（adopt/hatch/hatch-action/update/scene 等）都会补充 `eggAssetKey` 与 `encounter`，按本人归属批量读取（避免 N+1）。`encounter` 字段：`eggIndex`、`gift`、`trait`、`beats`、`metAt`、`collected`、`nickname`（首次成功的 `NICKNAME` 动作载荷，缺失为空串，后续改名不影响）、`cardNo`（重逢证号，待重逢核销表接入，普通领取为 null）。无记录的存量宠物不返回虚构 `encounter`。
+- 蛋图解析：`PetEggAssetResolver` 读取 `pet.egg-assets`（`egg-0`..`egg-6` 映射到受控、可供模型读取的版本化 URL，默认 `https://oss.eggbabe.com/egg-assets/v1/egg-N.png`，可由配置覆盖）。免费领取/重逢按相遇记录的 `eggIndex` 解析；NFC 蛋及其他无相遇记录宠物按原型默认蛋图（锦鲤 `egg-0`、玉兔 `egg-1`）。配置缺失或对应 URL 为空时 `eggAssetKey` 为空，依赖蛋图的能力（如自然课合影）需据此关闭。
+
 
 ### 4.2 `POST /pet/{id}/hatch-action`（鉴权 normal）
 - 入参 `HatchActionDTO { type @NotBlank, payload: Map<String,Object> }`
@@ -202,7 +207,12 @@ PRD §8 要求「已绑定蛋每天最多一句状态文案，按需生成、当
 | `db/changelog/202607101030.sql` | ai_pet 孵化字段（hatch_status/start/expected/hatched_at/accelerated_minutes/avatar/prototype/gender/blood_type/personality_brief/today_mood_*） |
 | `db/changelog/202607101500.sql` | ai_pet.device_id 放宽为可空 |
 | `db/changelog/202607101600.sql` | ai_pet_hatch_action 建表 |
-| `pet/dto/PetAdoptDTO.java` | adopt 入参（inviteCode） |
+| `db/changelog/202612171000.sql` | ai_pet_encounter 相遇记录表（每只宠物唯一） |
+| `pet/dto/PetAdoptDTO.java` | adopt 入参（可选 eggIndex + encounter，旧 inviteCode 兼容忽略） |
+| `pet/dto/PetEncounterDTO.java` | 相遇请求白名单字段（gift/trait/beats） |
+| `pet/entity/PetEncounterEntity.java` + `dao/PetEncounterDao.java` | 相遇记录实体/Mapper |
+| `pet/vo/PetEncounterVO.java` | 相遇回读 VO（含首次昵称与预留 cardNo） |
+| `pet/config/PetEggAssetsProperties.java` + `PetEggAssetResolver.java` | `pet.egg-assets` 七蛋图配置与解析 |
 | `pet/dto/HatchActionDTO.java` | hatch-action 入参（type, payload） |
 | `pet/constant/HatchActionType.java` | 5 动作枚举（minutes + oneTime + from()） |
 | `pet/constant/TodayMood.java` | 今日心情 5 类枚举（开心/平静/想念/兴奋/低落，中文 label） |

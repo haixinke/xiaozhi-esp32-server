@@ -106,6 +106,16 @@ mybatis-plus:
     boolValue: TRUE
 
 pet:
+  # 七种蛋图外观素材：egg-0..egg-6 映射到受控、可供模型读取的版本化 URL；
+  # 某一项缺失时该蛋图的合影能力关闭，课程仍可完成
+  egg-assets:
+    egg-0: https://oss.eggbabe.com/egg-assets/v1/egg-0.png
+    egg-1: https://oss.eggbabe.com/egg-assets/v1/egg-1.png
+    egg-2: https://oss.eggbabe.com/egg-assets/v1/egg-2.png
+    egg-3: https://oss.eggbabe.com/egg-assets/v1/egg-3.png
+    egg-4: https://oss.eggbabe.com/egg-assets/v1/egg-4.png
+    egg-5: https://oss.eggbabe.com/egg-assets/v1/egg-5.png
+    egg-6: https://oss.eggbabe.com/egg-assets/v1/egg-6.png
   # AI生图：免费用户每日成功次数上限（失败/审核驳回不计次）
   image-gen:
     daily-limit: ${PET_IMAGE_GEN_DAILY_LIMIT:3}

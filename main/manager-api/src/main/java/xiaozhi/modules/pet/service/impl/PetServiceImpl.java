@@ -39,6 +39,7 @@ import xiaozhi.modules.pet.dao.MemoryDao;
 import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.dao.UserProfileDao;
 import xiaozhi.modules.pet.dto.PetAdoptDTO;
+import xiaozhi.modules.pet.dto.PetEncounterDTO;
 import xiaozhi.modules.pet.entity.MemoryEntity;
 import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.entity.UserProfileEntity;
@@ -47,6 +48,8 @@ import xiaozhi.modules.pet.config.PetCollectionCardProperties;
 import xiaozhi.modules.pet.config.PetSceneProperties;
 import xiaozhi.modules.pet.event.CollectionCardGenerationEvent;
 import xiaozhi.modules.pet.service.PetCollectionCardService;
+import xiaozhi.modules.pet.service.PetEncounterRequest;
+import xiaozhi.modules.pet.service.PetEncounterService;
 import xiaozhi.modules.pet.service.PetService;
 import xiaozhi.modules.pet.service.NfcAdoptionResult;
 import xiaozhi.modules.pet.util.MbtiParser;
@@ -76,6 +79,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -99,6 +103,7 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     private final PetStoryQueryService petStoryQueryService;
     private final CompanionDaysService companionDaysService;
     private final PetAdoptionModule adoptionModule;
+    private final PetEncounterService petEncounterService;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -333,8 +338,17 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
     public PetVO adopt(Long userId, PetAdoptDTO dto) {
         // 邀请码下线后，POST /pet/adopt 统一走免费领取：旧 inviteCode 字段不参与领取，
         // 既不核销邀请码，也不触发演示快孵。免费名额与 NFC 渠道共用同一用户级串行化。
+        // 地图版同时提交 eggIndex + encounter；先校验，错误请求不建蛋、不留残缺记录。
+        Integer eggIndex = dto == null ? null : dto.getEggIndex();
+        PetEncounterDTO encounterDto = dto == null ? null : dto.getEncounter();
+        PetEncounterRequest encounterRequest = petEncounterService == null
+                ? null : petEncounterService.validate(eggIndex, encounterDto);
+        // 选蛋不参与原型分配：七种外观不影响服务端随机选择锦鲤/玉兔。
         String prototype = PROTOTYPES.get(ThreadLocalRandom.current().nextInt(PROTOTYPES.size()));
         PetEntity pet = adoptionModule.createFreeEgg(userId, prototype);
+        if (petEncounterService != null) {
+            petEncounterService.save(userId, pet.getId(), encounterRequest);
+        }
         log.info("蛋领养成功 userId={}, petId={}, prototype={}", userId, pet.getId(), prototype);
         refreshTodayMood(pet);
         return toVO(pet);
@@ -469,10 +483,12 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
         wrapper.eq("deleted_at", 0);
         wrapper.orderByDesc("create_date");
         List<PetEntity> pets = petDao.selectList(wrapper);
-        return pets.stream()
-                .peek(this::refreshTodayMood)
-                .map(this::toVO)
-                .toList();
+        pets.forEach(this::refreshTodayMood);
+        List<PetVO> vos = pets.stream().map(this::buildVO).collect(Collectors.toCollection(ArrayList::new));
+        if (petEncounterService != null && !pets.isEmpty()) {
+            petEncounterService.enrich(userId, pets, vos);
+        }
+        return vos;
     }
 
     @Override
@@ -712,6 +728,14 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
 
     @Override
     public PetVO toVO(PetEntity pet) {
+        PetVO vo = buildVO(pet);
+        if (petEncounterService != null) {
+            petEncounterService.enrich(pet.getUserId(), List.of(pet), List.of(vo));
+        }
+        return vo;
+    }
+
+    private PetVO buildVO(PetEntity pet) {
         PetVO vo = new PetVO();
         vo.setId(pet.getId());
         vo.setUserId(pet.getUserId());

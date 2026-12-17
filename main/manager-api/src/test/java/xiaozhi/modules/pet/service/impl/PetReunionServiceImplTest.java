@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -114,18 +115,28 @@ class PetReunionServiceImplTest {
     }
 
     @Test
-    @DisplayName("上海时区比较：本地时间早于上海截止即为截止前，UTC 同刻也按上海解释")
-    void cutoffComparedInShanghaiTimezone() {
-        // 2026-11-30 23:30 上海时间（UTC 15:30）早于 2026-12-01 00:00 上海
-        when(petDao.selectList(any())).thenReturn(List.of(
-                pet("pet-1", "FREE", "HATCHED", LocalDateTime.of(2026, 11, 30, 23, 30))));
+    @DisplayName("截止时间按绝对时间点比较，不依赖注入时钟的时区")
+    void cutoffComparedByInstantRegardlessOfClockZone() {
+        // 注入非上海时区时钟：若按各自本地时间比较会把 16:30Z 误判为截止前。
+        service.setClock(Clock.fixed(Instant.parse("2026-11-30T16:00:00Z"), ZoneId.of("UTC")));
+        when(petDao.selectList(any())).thenReturn(List.of(petAtInstant("pet-before", Instant.parse("2026-11-30T15:59:59Z"))));
         assertThat(service.getReunion(USER_ID).getOffer()).isNotNull();
 
-        // 若按 UTC 解释 2026-12-01 00:00 截止（即上海 08:00），上海 2026-12-01 00:30 在截止前；
-        // 但按上海截止应判为截止后，证明比较按上海时区。
-        when(petDao.selectList(any())).thenReturn(List.of(
-                pet("pet-2", "FREE", "HATCHED", LocalDateTime.of(2026, 12, 1, 0, 30))));
+        when(petDao.selectList(any())).thenReturn(List.of(petAtInstant("pet-equal", Instant.parse("2026-11-30T16:00:00Z"))));
         assertThat(service.getReunion(USER_ID).getOffer()).isNull();
+
+        when(petDao.selectList(any())).thenReturn(List.of(petAtInstant("pet-after", Instant.parse("2026-11-30T16:30:00Z"))));
+        assertThat(service.getReunion(USER_ID).getOffer()).isNull();
+
+        service.setClock(Clock.fixed(Instant.parse("2026-11-30T16:00:00Z"), ZoneId.of("America/Los_Angeles")));
+        when(petDao.selectList(any())).thenReturn(List.of(petAtInstant("pet-after-2", Instant.parse("2026-12-01T02:00:00Z"))));
+        assertThat(service.getReunion(USER_ID).getOffer()).isNull();
+    }
+
+    private static PetEntity petAtInstant(String id, Instant createdAt) {
+        PetEntity pet = pet(id, "FREE", "HATCHED", null);
+        pet.setCreateDate(Date.from(createdAt));
+        return pet;
     }
 
     @Test
@@ -248,6 +259,29 @@ class PetReunionServiceImplTest {
         assertInvalid(() -> service.verifyOfferId(USER_ID, offerId));
     }
 
+
+    @Test
+    @DisplayName("未配置签名密钥时输出脱敏告警；同进程 offerId 稳定，跨进程（模拟重启）旧 offerId 失效")
+    void missingSignSecretWarnsAndFallbackSecretIsPerProcess(CapturedOutput output) {
+        when(petDao.selectList(any())).thenReturn(List.of(
+                pet("pet-1", "FREE", "HATCHED", LocalDateTime.of(2026, 11, 1, 0, 0))));
+        String offerId = service.getReunion(USER_ID).getOffer().getOfferId();
+        assertThat(service.getReunion(USER_ID).getOffer().getOfferId()).isEqualTo(offerId);
+        assertThat(service.verifyOfferId(USER_ID, offerId).petId()).isEqualTo("pet-1");
+
+        // 新实例模拟进程重启：随机密钥不同，旧 offerId 按资格失效拒绝
+        PetReunionServiceImpl restarted = new PetReunionServiceImpl(petDao, reunionDao, properties);
+        assertThat(output.getOut()).contains("pet.reunion.sign-secret");
+        assertThat(restarted.getReunion(USER_ID).getOffer().getOfferId()).isNotEqualTo(offerId);
+        assertInvalid(() -> restarted.verifyOfferId(USER_ID, offerId));
+
+        // 配置密钥后同一密钥跨实例稳定
+        properties.setSignSecret("configured-test-secret-value");
+        PetReunionServiceImpl first = new PetReunionServiceImpl(petDao, reunionDao, properties);
+        PetReunionServiceImpl second = new PetReunionServiceImpl(petDao, reunionDao, properties);
+        String configuredOffer = first.getReunion(USER_ID).getOffer().getOfferId();
+        assertThat(second.verifyOfferId(USER_ID, configuredOffer).petId()).isEqualTo("pet-1");
+    }
 
     @Test
     @DisplayName("截止时间缺失或非法时输出脱敏告警日志，不包含配置原文")

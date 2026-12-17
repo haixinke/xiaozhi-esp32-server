@@ -3,6 +3,7 @@ package xiaozhi.modules.pet.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -39,7 +40,7 @@ import xiaozhi.modules.pet.vo.PetVO;
  * 免费宠物重逢资格判定、offerId 签发/复验、核销与证号读取。
  *
  * <p>资格规则：当前恰有一只未删除、来源 FREE、已破壳的宠物，且原宠物创建时间严格早于
- * 配置的活动截止时间（按上海时区解释）；账号从未核销。查询均为只读存储快照。
+ * 配置的活动截止时间（按解析后的绝对时间点比较）；账号从未核销。查询均为只读存储快照。
  * 核销事务由本服务编排：沿用领养用户行锁，锁后当前读核销记录与活跃宠物，
  * 复验资格后只逻辑删除资格绑定的原免费宠物并复用免费建蛋逻辑。
  */
@@ -49,7 +50,7 @@ public class PetReunionServiceImpl implements PetReunionService {
 
     private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
     private static final String OFFER_VERSION = "r1";
-    private static final String DEFAULT_SIGN_SECRET = "eggbaby-reunion-offer-v1";
+    private static final int SIGN_SECRET_BYTES = 32;
     private static final int SIGNATURE_BYTES = 16;
     private static final String SOURCE_FREE = "FREE";
     private static final String HATCH_STATUS_HATCHED = "HATCHED";
@@ -62,8 +63,11 @@ public class PetReunionServiceImpl implements PetReunionService {
     private final PetAdoptionModule adoptionModule;
     private final PetEncounterService petEncounterService;
     private final PetService petService;
-    /** 可替换时钟：生产按 Asia/Shanghai 解释时间基准，测试可注入固定时刻。 */
+    /** 可替换时钟（测试注入）；时间点比较统一基于绝对 Instant，不依赖时钟时区。 */
     private Clock clock = Clock.system(SHANGHAI);
+
+    /** 未配置签名密钥时的进程内随机密钥：同一进程 offerId 稳定，重启后旧 offerId 自动失效。 */
+    private final byte[] fallbackSignSecret = generateFallbackSignSecret();
 
     /** 仅只读资格查询/复验使用的轻量构造（测试与查询集成复用）。 */
     public PetReunionServiceImpl(PetDao petDao, PetReunionDao petReunionDao, PetReunionProperties properties) {
@@ -80,9 +84,10 @@ public class PetReunionServiceImpl implements PetReunionService {
         this.adoptionModule = adoptionModule;
         this.petEncounterService = petEncounterService;
         this.petService = petService;
+        warnIfSignSecretMissing();
     }
 
-    /** 测试可替换时钟；比较基准时区固定为上海，与生产时钟一致。 */
+    /** 测试可替换时钟；资格时间比较统一按绝对时间点，不受时钟时区影响。 */
     public void setClock(Clock clock) {
         this.clock = clock == null ? Clock.system(SHANGHAI) : clock;
     }
@@ -140,11 +145,8 @@ public class PetReunionServiceImpl implements PetReunionService {
                 || pet.getCreateDate() == null) {
             return null;
         }
-        // 按同一时间点比较（上海时区内比较等价），必须严格早于截止时间（等于不符合）。
-        Instant petCreatedAt = pet.getCreateDate().toInstant();
-        boolean strictlyBefore = petCreatedAt.atZone(clock.getZone()).toLocalDateTime()
-                .isBefore(cutoff.atZone(SHANGHAI).toLocalDateTime());
-        return strictlyBefore ? pet : null;
+        // 统一按绝对时间点比较，不依赖 JVM 或时钟时区；必须严格早于截止时间（等于不符合）。
+        return pet.getCreateDate().toInstant().isBefore(cutoff) ? pet : null;
     }
 
     @Override
@@ -210,7 +212,7 @@ public class PetReunionServiceImpl implements PetReunionService {
         PetReunionRedeemVO result = new PetReunionRedeemVO();
         result.setCardNo(keeperNo);
         result.setPet(petVO);
-        log.info("重逢核销成功 userId={}, cardNo={}, newPetId={}", userId, keeperNo, newPet.getId());
+        log.info("重逢核销成功 userId={}, newPetId={}", userId, newPet.getId());
         return result;
     }
 
@@ -371,17 +373,35 @@ public class PetReunionServiceImpl implements PetReunionService {
     private byte[] sign(String encodedPayload) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            String secret = properties.getSignSecret();
-            if (secret == null || secret.isBlank()) {
-                secret = DEFAULT_SIGN_SECRET;
-            }
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.init(new SecretKeySpec(resolveSignSecretBytes(), "HmacSHA256"));
             byte[] full = mac.doFinal(encodedPayload.getBytes(StandardCharsets.UTF_8));
             byte[] truncated = new byte[SIGNATURE_BYTES];
             System.arraycopy(full, 0, truncated, 0, SIGNATURE_BYTES);
             return truncated;
         } catch (Exception e) {
             throw new RenException(ErrorCode.REUNION_OFFER_INVALID, e);
+        }
+    }
+
+    private byte[] resolveSignSecretBytes() {
+        String configured = properties.getSignSecret();
+        if (configured == null || configured.isBlank()) {
+            return fallbackSignSecret;
+        }
+        return configured.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] generateFallbackSignSecret() {
+        byte[] seed = new byte[SIGN_SECRET_BYTES];
+        new SecureRandom().nextBytes(seed);
+        return HexFormat.of().formatHex(seed).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void warnIfSignSecretMissing() {
+        String configured = properties.getSignSecret();
+        if (configured == null || configured.isBlank()) {
+            // 脱敏告警：只提示配置项缺失，不输出密钥内容。
+            log.warn("pet.reunion.sign-secret 未配置，使用进程内随机密钥签发 offerId；服务重启后旧 offerId 失效");
         }
     }
 

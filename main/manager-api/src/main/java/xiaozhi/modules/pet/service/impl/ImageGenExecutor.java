@@ -49,12 +49,16 @@ import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 public class ImageGenExecutor {
 
     /**
-     * prompt 模板：用户照片作背景基底（真实人物保留），IP 形象一致性 + 尺寸/位置/光影与背景和谐，
-     * 预置文案图内渲染。Spike 样张见 docs/image-gen/implementation-plan.md。
+     * 自然课合影 prompt 模板：用户照片作真实场景，蛋宝宝蛋壳形象完整闭合融入场景，
+     * 保持参考图案、颜色与比例，图内渲染自然课短句文案。
      */
     private static final String NATURAL_LESSON_PROMPT_TEMPLATE = """
             以第一张用户上传的照片作为真实场景；            将第二张图片中的蛋宝宝形象（完整的蛋壳）自然融入这个场景，蛋壳的图案、颜色、比例与闭合外形必须与参考图保持一致；            蛋壳必须完整闭合，不得出现裂纹、破壳、动物肢体或任何已破壳形象；            协调蛋壳与场景的透视、光影、遮挡关系，使其看起来真实地存在于这个场景中；            蛋壳的尺寸适中，与画面中的物体比例协调，不过大喧宾夺主，也不过小难以辨认；            画面中渲染中文文字「%s」，文字采用可爱的涂鸦风格：手写体字形，像随手画上去的涂鸦贴纸，            笔画略带歪扭俏皮感，不过文字不能歪扭过度，让人看不懂文字，颜色活泼明快，与整体画面氛围协调。""";
 
+    /**
+     * prompt 模板：用户照片作背景基底（真实人物保留），IP 形象一致性 + 尺寸/位置/光影与背景和谐，
+     * 预置文案图内渲染。Spike 样张见 docs/image-gen/implementation-plan.md。
+     */
     private static final String PROMPT_TEMPLATE = """
             以第一张用户上传的照片为画面基底，完整保留照片中的真实场景、人物与细节；\
             照片中若有人物，保留其面部与形象特征，不得虚化、替换或删除；\

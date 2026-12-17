@@ -214,19 +214,14 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
                     .eq("request_id", requestId)
                     .last("limit 1"));
             if (existing != null) {
-                String existingScene = StringUtils.isBlank(existing.getScene())
-                        ? ImageGenScene.DEFAULT_CODE : existing.getScene();
-                boolean same = Objects.equals(existing.getPetId(), pet.getId())
-                        && existingScene.equals(scene.getCode())
-                        && Objects.equals(existing.getPhotoUrl(), photoUrl);
-                if (!same) {
+                if (!sameRequest(existing, pet.getId(), scene, photoUrl)) {
                     throw new RenException(ErrorCode.IMAGE_GEN_REQUEST_CONFLICT);
                 }
                 return new CreateResult(existing, false);
             }
         }
 
-        requireSceneAvailable(scene, pet);
+        String naturalLessonEggAssetKey = requireSceneAvailable(scene, pet);
 
         QuotaUsage usage = quotaUsage(userId);
         int limit = dailyLimit;
@@ -247,7 +242,8 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         task.setPhotoUrl(photoUrl);
         // 自然课快照受理时已选蛋图（来自相遇记录/原型默认与受控素材映射），普通写真沿用原型 IP 参考图
         task.setIpImageUrl(scene == ImageGenScene.NATURAL_LESSON
-                ? requireNaturalLessonImageUrl(pet) : resolveIpImageUrl(pet.getPrototype()));
+                ? requireNaturalLessonImageUrl(naturalLessonEggAssetKey)
+                : resolveIpImageUrl(pet.getPrototype()));
         // 文案占位：由 ImageGenExecutor 在生成阶段经 LLM 动态产出并落库（此处仅满足 NOT NULL 约束）
         task.setCaption("");
         task.setCounted(0);
@@ -266,14 +262,22 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
                     .eq("user_id", userId)
                     .eq("request_id", requestId)
                     .last("limit 1"));
-            if (race != null && Objects.equals(race.getPetId(), pet.getId())
-                    && scene.getCode().equals(StringUtils.defaultIfBlank(race.getScene(), ImageGenScene.DEFAULT_CODE))
-                    && Objects.equals(race.getPhotoUrl(), photoUrl)) {
+            if (race != null && sameRequest(race, pet.getId(), scene, photoUrl)) {
                 return new CreateResult(race, false);
             }
             throw new RenException(ErrorCode.IMAGE_GEN_REQUEST_CONFLICT);
         }
         return new CreateResult(task, true);
+    }
+
+    /** 幂等比对：宠物、场景（旧任务空场景按缺省写真）与照片地址一致才视为同一次请求。 */
+    private static boolean sameRequest(ImageGenTaskEntity existing, String petId, ImageGenScene scene,
+            String photoUrl) {
+        String existingScene = StringUtils.isBlank(existing.getScene())
+                ? ImageGenScene.DEFAULT_CODE : existing.getScene();
+        return Objects.equals(existing.getPetId(), petId)
+                && existingScene.equals(scene.getCode())
+                && Objects.equals(existing.getPhotoUrl(), photoUrl);
     }
 
     private void bindPhotoTraceId(ImageGenTaskEntity task, String traceId) {
@@ -294,13 +298,15 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     /**
      * 场景可用性判定（按当前宠物最新状态）：普通写真要求已破壳宠物；
      * 自然课要求开关开启、本人未删除的 FREE/NFC 孵化中宠物且蛋图素材可用，否则 10234。
+     *
+     * @return 自然课场景返回解析出的蛋图资源标识，供后续快照复用；其他场景返回 null
      */
-    private void requireSceneAvailable(ImageGenScene scene, PetEntity pet) {
+    private String requireSceneAvailable(ImageGenScene scene, PetEntity pet) {
         if (scene == ImageGenScene.PORTRAIT) {
             if (!"HATCHED".equals(pet.getHatchStatus())) {
                 throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
             }
-            return;
+            return null;
         }
         if (scene == ImageGenScene.NATURAL_LESSON) {
             if (!naturalLessonPolicy.isEnabled()) {
@@ -310,17 +316,13 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
             if (!naturalLessonPolicy.isEligible(pet, eggAssetKey)) {
                 throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
             }
-            return;
+            return eggAssetKey;
         }
         throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
     }
 
-    /** 解析当前宠物的受控蛋图素材 URL（受理时快照），缺失或状态不符按场景不可用拒绝。 */
-    private String requireNaturalLessonImageUrl(PetEntity pet) {
-        String eggAssetKey = petEncounterService.resolveEggAssetKey(pet);
-        if (!naturalLessonPolicy.isEligible(pet, eggAssetKey)) {
-            throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
-        }
+    /** 按已校验的蛋图资源标识解析受控蛋图素材 URL（受理时快照），缺失按场景不可用拒绝。 */
+    private String requireNaturalLessonImageUrl(String eggAssetKey) {
         String url = eggAssetResolver.urlForKey(eggAssetKey);
         if (StringUtils.isBlank(url)) {
             throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);

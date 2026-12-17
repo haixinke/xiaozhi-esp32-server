@@ -25,7 +25,7 @@ public class PetReunionProperties {
     /** 活动截止时间（带时区的 ISO-8601 时间点），原宠物创建时间须严格早于该时间。 */
     private String cutoffTime = "";
 
-    /** offerId 签名密钥；未配置时使用内置回退值（offerId 不作为单独授权凭证）。 */
+    /** offerId 签名密钥；未配置时使用进程启动时随机生成的密钥，重启后旧 offerId 失效。 */
     private String signSecret = "";
 
     /**

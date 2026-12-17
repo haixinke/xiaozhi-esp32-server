@@ -128,7 +128,7 @@ pet:
   reunion:
     enabled: ${PET_REUNION_ENABLED:false}
     cutoff-time: ${PET_REUNION_CUTOFF_TIME:}
-    # offerId 签名密钥，未配置时使用内置回退值（offerId 不作为单独授权凭证）
+    # offerId 签名密钥，未配置时使用进程启动时随机生成的密钥（重启后旧 offerId 失效）
     sign-secret: ${PET_REUNION_SIGN_SECRET:}
 
 # AI宠物头像配置

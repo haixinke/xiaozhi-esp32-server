@@ -4,15 +4,15 @@ package xiaozhi.modules.pet.constant;
  * AI生图场景。
  *
  * <p>普通写真为 {@link #PORTRAIT}，缺省与存量任务均归入该场景；
- * {@link #NATURAL_LESSON} 为自然课合影预留，场景可用性与模板选择由服务端判定，
- * 未开放时拒绝新任务（10234），已受理的旧请求仍可按 requestId 恢复。
+ * {@link #NATURAL_LESSON} 为自然课合影，是否开放（开关、宠物状态与蛋图素材）由服务端判定，
+ * 不满足时拒绝新任务（10234），已受理的旧请求仍可按 requestId 恢复。
  */
 public enum ImageGenScene {
 
     /** 普通写真：已破壳宠物 + IP 参考图 + 写真文案 */
     PORTRAIT("portrait", null),
 
-    /** 自然课合影：预留场景，模板版本供后续工单启用 */
+    /** 自然课合影：孵化中宠物的独立提示词模板与蛋图快照 */
     NATURAL_LESSON("natural_lesson", "natural-lesson-v1");
 
     /** 缺省场景编码 */

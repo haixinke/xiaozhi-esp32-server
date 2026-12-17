@@ -25,6 +25,11 @@ public class PetReunionController {
 
     private final PetReunionService petReunionService;
 
+    /**
+     * 查询当前账号的重逢资格与饲养员证。
+     *
+     * <p>已核销返回证号与新宠可见性；未核销且符合资格时签发 offerId，不写库。
+     */
     @GetMapping("/reunion")
     @Operation(summary = "查询重逢资格与饲养员证")
     @RequiresPermissions("sys:role:normal")
@@ -33,6 +38,11 @@ public class PetReunionController {
         return new Result<PetReunionVO>().ok(petReunionService.getReunion(userId));
     }
 
+    /**
+     * 核销重逢资格并换取新免费蛋与饲养员证。
+     *
+     * <p>沿用账号级串行化复验资格与原宠物绑定；同账号同资格同指纹重放返回同一证号。
+     */
     @PostMapping("/reunion/redeem")
     @Operation(summary = "核销重逢资格并换取新免费蛋与饲养员证")
     @RequiresPermissions("sys:role:normal")

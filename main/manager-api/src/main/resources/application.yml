@@ -112,6 +112,12 @@ pet:
     # 跳过微信内容安全审核（照片 + 结果图）。仅限本地调试：微信审核回调打不到本地时置 true，
     # 任务直接 创建→生成→成功。生产必须保持 false，否则未过审图片直接可见
     skip-media-check: ${PET_IMAGE_GEN_SKIP_MEDIA_CHECK:true}
+  # 免费宠物重逢：开关默认关闭；截止时间须为带时区的 ISO-8601 时间点，缺失或非法时拒绝新核销
+  reunion:
+    enabled: ${PET_REUNION_ENABLED:false}
+    cutoff-time: ${PET_REUNION_CUTOFF_TIME:}
+    # offerId 签名密钥，未配置时使用内置回退值（offerId 不作为单独授权凭证）
+    sign-secret: ${PET_REUNION_SIGN_SECRET:}
 
 # AI宠物头像配置
 # 按原型配置 OSS 基础 URL、文件名前缀与可用数量，破壳时随机生成头像 URL

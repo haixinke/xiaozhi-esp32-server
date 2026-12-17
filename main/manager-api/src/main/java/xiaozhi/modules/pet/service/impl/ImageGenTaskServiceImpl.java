@@ -34,6 +34,8 @@ import xiaozhi.common.exception.RenException;
 import xiaozhi.common.service.impl.BaseServiceImpl;
 import xiaozhi.common.upload.UploadScene;
 import xiaozhi.common.utils.DateUtils;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
+import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.constant.ImageGenScene;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
@@ -41,6 +43,7 @@ import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.ImageGenTaskEntity;
 import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.service.ImageGenTaskService;
+import xiaozhi.modules.pet.service.PetEncounterService;
 import xiaozhi.modules.pet.vo.ImageGenGalleryVO;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
@@ -93,6 +96,9 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     private final AliyunOssProperties ossProperties;
     private final ImageGenExecutor imageGenExecutor;
     private final ImageGenCallbackCache callbackCache;
+    private final NaturalLessonPolicy naturalLessonPolicy;
+    private final PetEncounterService petEncounterService;
+    private final PetEggAssetResolver eggAssetResolver;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
 
@@ -110,6 +116,9 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
             AliyunOssProperties ossProperties,
             ImageGenExecutor imageGenExecutor,
             ImageGenCallbackCache callbackCache,
+            NaturalLessonPolicy naturalLessonPolicy,
+            PetEncounterService petEncounterService,
+            PetEggAssetResolver eggAssetResolver,
             PlatformTransactionManager transactionManager,
             @Qualifier("dailyNoteClock") Clock clock) {
         this.petDao = petDao;
@@ -118,6 +127,9 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         this.ossProperties = ossProperties;
         this.imageGenExecutor = imageGenExecutor;
         this.callbackCache = callbackCache;
+        this.naturalLessonPolicy = naturalLessonPolicy;
+        this.petEncounterService = petEncounterService;
+        this.eggAssetResolver = eggAssetResolver;
         this.clock = clock.withZone(ZONE);
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         // 账号行锁后需读取最新已提交状态复查幂等与额度，避免可重复读快照滞后
@@ -132,6 +144,10 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         ImageGenScene scene = resolveScene(sceneCode);
         String normalizedPhotoUrl = validatePhotoUrl(userId, photoUrl);
         String normalizedRequestId = normalizeRequestId(requestId);
+        // 自然课必须携带 UUID 请求标识：缺失与格式非法都按参数校验失败处理
+        if (scene == ImageGenScene.NATURAL_LESSON && normalizedRequestId == null) {
+            throw new RenException(ErrorCode.PARAM_VALIDATE_FAILED, "自然课合影缺少请求标识");
+        }
 
         // 短事务：账号锁串行化幂等与额度复查，事务内不调用微信、OSS 或模型
         CreateResult result = transactionTemplate.execute(status -> createTaskInTransaction(
@@ -229,7 +245,9 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         task.setRequestId(requestId);
         task.setTemplateVersion(scene.getTemplateVersion());
         task.setPhotoUrl(photoUrl);
-        task.setIpImageUrl(resolveIpImageUrl(pet.getPrototype()));
+        // 自然课快照受理时已选蛋图（来自相遇记录/原型默认与受控素材映射），普通写真沿用原型 IP 参考图
+        task.setIpImageUrl(scene == ImageGenScene.NATURAL_LESSON
+                ? requireNaturalLessonImageUrl(pet) : resolveIpImageUrl(pet.getPrototype()));
         // 文案占位：由 ImageGenExecutor 在生成阶段经 LLM 动态产出并落库（此处仅满足 NOT NULL 约束）
         task.setCaption("");
         task.setCounted(0);
@@ -274,8 +292,8 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     }
 
     /**
-     * 场景可用性判定（按当前宠物最新状态）。03 仅开放普通写真且要求已破壳宠物；
-     * 自然课合影与蛋图素材由 05 接入。
+     * 场景可用性判定（按当前宠物最新状态）：普通写真要求已破壳宠物；
+     * 自然课要求开关开启、本人未删除的 FREE/NFC 孵化中宠物且蛋图素材可用，否则 10234。
      */
     private void requireSceneAvailable(ImageGenScene scene, PetEntity pet) {
         if (scene == ImageGenScene.PORTRAIT) {
@@ -284,7 +302,30 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
             }
             return;
         }
+        if (scene == ImageGenScene.NATURAL_LESSON) {
+            if (!naturalLessonPolicy.isEnabled()) {
+                throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+            }
+            String eggAssetKey = petEncounterService.resolveEggAssetKey(pet);
+            if (!naturalLessonPolicy.isEligible(pet, eggAssetKey)) {
+                throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+            }
+            return;
+        }
         throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+    }
+
+    /** 解析当前宠物的受控蛋图素材 URL（受理时快照），缺失或状态不符按场景不可用拒绝。 */
+    private String requireNaturalLessonImageUrl(PetEntity pet) {
+        String eggAssetKey = petEncounterService.resolveEggAssetKey(pet);
+        if (!naturalLessonPolicy.isEligible(pet, eggAssetKey)) {
+            throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        }
+        String url = eggAssetResolver.urlForKey(eggAssetKey);
+        if (StringUtils.isBlank(url)) {
+            throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        }
+        return url;
     }
 
     private String normalizeRequestId(String requestId) {

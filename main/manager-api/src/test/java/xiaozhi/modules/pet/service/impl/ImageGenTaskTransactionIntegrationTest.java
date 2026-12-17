@@ -53,7 +53,11 @@ import xiaozhi.common.config.AliyunOssProperties;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.support.MessageSourceMockSupport;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
+import xiaozhi.modules.pet.config.PetEggAssetResolver;
+import xiaozhi.modules.pet.config.PetEggAssetsProperties;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
+import xiaozhi.modules.pet.service.PetEncounterService;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
 import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.ImageGenTaskEntity;
@@ -91,6 +95,8 @@ class ImageGenTaskTransactionIntegrationTest {
     private static WechatUserDao wechatUserDao;
     private static WechatMediaCheckService mediaCheckService;
     private static ImageGenExecutor imageGenExecutor;
+    private static PetEncounterService petEncounterService;
+    private static PetEggAssetResolver petEggAssetResolver;
     private static MutableClock clock;
     private static AtomicInteger traceSeq;
     private static PlatformTransactionManager transactionManager;
@@ -132,6 +138,16 @@ class ImageGenTaskTransactionIntegrationTest {
         mediaCheckService = mock(WechatMediaCheckService.class);
         imageGenExecutor = mock(ImageGenExecutor.class);
         clock = new MutableClock();
+        PetEggAssetsProperties eggProperties = new PetEggAssetsProperties();
+        java.util.Map<String, String> assets = new java.util.LinkedHashMap<>();
+        for (int i = 0; i <= 6; i++) {
+            assets.put("egg-" + i, "https://oss.eggbabe.com/egg-assets/v1/egg-" + i + ".png");
+        }
+        eggProperties.setEggAssets(assets);
+        petEggAssetResolver = new PetEggAssetResolver(eggProperties);
+        petEncounterService = mock(PetEncounterService.class);
+        when(petEncounterService.resolveEggAssetKey(org.mockito.ArgumentMatchers.any(PetEntity.class)))
+                .thenReturn("egg-0");
     }
 
     @AfterAll
@@ -157,13 +173,310 @@ class ImageGenTaskTransactionIntegrationTest {
         org.mockito.Mockito.reset(mediaCheckService, imageGenExecutor);
         when(mediaCheckService.mediaCheckAsync(anyString(), anyString()))
                 .thenAnswer(inv -> "trace-" + traceSeq.incrementAndGet());
+        org.mockito.Mockito.reset(petEncounterService);
+        when(petEncounterService.resolveEggAssetKey(org.mockito.ArgumentMatchers.any(PetEntity.class)))
+                .thenAnswer(inv -> {
+                    PetEntity pet = inv.getArgument(0);
+                    if (pet != null && "pet-egg-noasset".equals(pet.getId())) {
+                        return null;
+                    }
+                    return pet != null && pet.getId() != null && pet.getId().startsWith("pet-egg-")
+                            ? "egg-2" : "egg-0";
+                });
 
         AliyunOssProperties ossProperties = new AliyunOssProperties();
         ossProperties.setPublicUrl(OSS_BASE);
         service = new ImageGenTaskServiceImpl(petDao, wechatUserDao, mediaCheckService, ossProperties,
-                imageGenExecutor, new ImageGenCallbackCache(), transactionManager, clock);
+                imageGenExecutor, new ImageGenCallbackCache(), new NaturalLessonPolicy(false),
+                petEncounterService, petEggAssetResolver, transactionManager, clock);
         ReflectionTestUtils.setField(service, "baseDao", taskDao);
         ReflectionTestUtils.setField(service, "dailyLimit", 3);
+        ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(false));
+    }
+
+    private void enableNaturalLesson() {
+        ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(true));
+    }
+
+    private void insertEggPet(String petId, long userId, String source, String hatchStatus, long deletedAt) {
+        PetEntity pet = new PetEntity();
+        pet.setId(petId);
+        pet.setUserId(userId);
+        // 与基础夹具（用户 1001 的锦鲤已破壳宠物）区分原型，避免同账号同原型唯一约束冲突
+        pet.setPrototype("玉兔");
+        pet.setSource(source);
+        pet.setHatchStatus(hatchStatus);
+        pet.setDeletedAt(deletedAt);
+        pet.setAcceleratedMinutes(0);
+        pet.setHatchStartTime(new java.util.Date());
+        pet.setExpectedHatchTime(new java.util.Date());
+        pet.setCreateDate(new java.util.Date());
+        petDao.insert(pet);
+    }
+
+    @Test
+    @DisplayName("普通写真与自然课争抢最后一个名额：并发提交不同请求只受理一个")
+    void portraitAndNaturalLesson_lastSlot_acceptedOnce() throws Exception {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+        String eggRequestId = UUID.randomUUID().toString();
+        String portraitRequestId = UUID.randomUUID().toString();
+
+        List<Object> results = concurrently(2, index -> index == 0
+                ? service.createTask(USER_ID, PET_ID, PHOTO_URL, null, portraitRequestId)
+                : service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson", eggRequestId));
+
+        long accepted = results.stream().filter(value -> value instanceof ImageGenTaskVO).count();
+        assertThat(accepted).isEqualTo(1);
+        List<RenException> failures = results.stream()
+                .filter(value -> value instanceof RenException)
+                .map(value -> (RenException) value)
+                .toList();
+        assertThat(failures).hasSize(1);
+        assertThat(failures.get(0).getCode()).isEqualTo(ErrorCode.IMAGE_GEN_QUOTA_EXCEEDED);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_image_task WHERE user_id = ?",
+                Integer.class, USER_ID)).isEqualTo(1);
+        verify(mediaCheckService, org.mockito.Mockito.times(1)).mediaCheckAsync(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("自然课胜出失败后释放名额，普通写真或自然课均可重新申请")
+    void naturalLessonFailure_releasesSharedQuota() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+        RenException submitFailure = new RenException(ErrorCode.IMAGE_GEN_CHECK_SUBMIT_FAILED);
+        when(mediaCheckService.mediaCheckAsync(anyString(), anyString())).thenThrow(submitFailure);
+
+        assertThatThrownBy(() -> service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString()))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_CHECK_SUBMIT_FAILED);
+        ImageGenTaskEntity failed = taskDao.selectOne(
+                new QueryWrapper<ImageGenTaskEntity>().eq("user_id", USER_ID));
+        assertThat(failed.getStatus()).isEqualTo(ImageGenTaskStatus.FAILED.name());
+        assertThat(failed.getCounted()).isZero();
+        assertThat(failed.getScene()).isEqualTo("natural_lesson");
+
+        org.mockito.Mockito.doReturn("trace-retry-2")
+                .when(mediaCheckService).mediaCheckAsync(anyString(), anyString());
+        ImageGenTaskVO portrait = service.createTask(USER_ID, PET_ID, PHOTO_URL, null, null);
+        assertThat(portrait.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
+        assertThat(portrait.getScene()).isEqualTo("portrait");
+    }
+
+    @Test
+    @DisplayName("跨宠物共享配额：自然课占满后普通写真同样被拒绝")
+    void sharedQuotaAcrossPetsAndScenes() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "NFC", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+
+        ImageGenTaskVO egg = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString());
+        assertThat(egg.getScene()).isEqualTo("natural_lesson");
+
+        assertThatThrownBy(() -> service.createTask(USER_ID, PET_ID, PHOTO_URL, null, null))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_QUOTA_EXCEEDED);
+    }
+
+    @Test
+    @DisplayName("开关关闭/已破壳/未知场景/越权照片/已删除宠物/无素材/设备来源：不占额度不调用外部服务")
+    void naturalLessonUnavailableRequests_noQuotaNoExternalCall() {
+        enableNaturalLesson();
+        // 同账号同原型只能有一只未删除宠物：同账号内用已破壳/已删除边界，其余反例分账号
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        insertEggPet("pet-egg-hatched", 2003L, "FREE", "HATCHED", 0L);
+        insertEggPet("pet-egg-deleted", USER_ID, "FREE", "EGG", 123L);
+        insertEggPet("pet-egg-device", 2005L, "DEVICE_BIRTH", "EGG", 0L);
+        insertEggPet("pet-egg-other", 1002L, "FREE", "EGG", 0L);
+        insertEggPet("pet-egg-noasset", 2006L, "FREE", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+
+        // 已破壳：换一个已破壳宠物所在账号（来源 FREE 但状态不符）
+        assertCreateFails(2003L, "pet-egg-hatched", photoUrlFor(2003L), "natural_lesson",
+                ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        // 已删除
+        assertCreateFails(USER_ID, "pet-egg-deleted", PHOTO_URL, "natural_lesson", ErrorCode.PET_NOT_FOUND);
+        // 他人宠物
+        assertCreateFails(USER_ID, "pet-egg-other", PHOTO_URL, "natural_lesson", ErrorCode.PET_NOT_FOUND);
+        // 设备出生来源
+        assertCreateFails(2005L, "pet-egg-device", photoUrlFor(2005L), "natural_lesson",
+                ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        // 无素材
+        assertCreateFails(2006L, "pet-egg-noasset", photoUrlFor(2006L), "natural_lesson",
+                ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        // 未知场景
+        assertCreateFails(USER_ID, "pet-egg-1", PHOTO_URL, "unknown_scene", ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        // 他人照片目录
+        assertCreateFails(USER_ID, "pet-egg-1",
+                OSS_BASE + "/ai-gen/2002/0123456789abcdef0123456789abcdef.jpg",
+                "natural_lesson", ErrorCode.IMAGE_GEN_PHOTO_URL_INVALID);
+        // 开关关闭
+        ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(false));
+        assertCreateFails(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson", ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ai_image_task",
+                Integer.class)).isZero();
+        verify(mediaCheckService, never()).mediaCheckAsync(anyString(), anyString());
+        verify(imageGenExecutor, never()).generateAsync(anyLong());
+    }
+
+    @Test
+    @DisplayName("自然课受理后开关关闭或宠物破壳：同 requestId 重放仍返回原任务，新请求被拒")
+    void naturalLessonAccepted_replayAfterSwitchOffOrHatch() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        String requestId = UUID.randomUUID().toString();
+        ImageGenTaskVO first = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson", requestId);
+        assertThat(first.getScene()).isEqualTo("natural_lesson");
+
+        // 受理后宠物破壳且开关关闭
+        jdbc.update("UPDATE ai_pet SET hatch_status = 'HATCHED' WHERE id = 'pet-egg-1'");
+        ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(false));
+
+        ImageGenTaskVO replay = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson", requestId);
+        assertThat(replay.getTaskId()).isEqualTo(first.getTaskId());
+        assertThat(replay.getScene()).isEqualTo("natural_lesson");
+
+        assertThatThrownBy(() -> service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString()))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+        // 同 requestId 不同照片仍按幂等冲突
+        assertThatThrownBy(() -> service.createTask(USER_ID, "pet-egg-1",
+                OSS_BASE + "/ai-gen/" + USER_ID + "/ffffffffffffffffffffffffffffffff.jpg",
+                "natural_lesson", requestId))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_REQUEST_CONFLICT);
+    }
+
+    @Test
+    @DisplayName("自然课任务完整双重审核链路：照片通过→生成→结果通过成功计次；回调重复/乱序/迟到保持终态")
+    void naturalLessonDoubleReviewLifecycle_andIdempotentCallbacks() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+        ImageGenTaskVO vo = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString());
+        Long taskId = Long.valueOf(vo.getTaskId());
+        ImageGenTaskEntity pending = taskDao.selectById(taskId);
+        assertThat(pending.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
+        String photoTrace = pending.getPhotoTraceId();
+        assertThat(photoTrace).isNotBlank();
+
+        // 重复照片通过回调：仅一次迁移 RUNNING 并仅触发一次生成
+        service.handleMediaCheckResult(photoTrace, true);
+        service.handleMediaCheckResult(photoTrace, true);
+        assertThat(taskDao.selectById(taskId).getStatus()).isEqualTo(ImageGenTaskStatus.RUNNING.name());
+        verify(imageGenExecutor, org.mockito.Mockito.times(1)).generateAsync(taskId);
+
+        // 生成完成后进入结果审核
+        jdbc.update("UPDATE ai_image_task SET status = 'REVIEWING', result_url = ?, result_trace_id = ? WHERE id = ?",
+                OSS_BASE + "/ai-gen/" + USER_ID + "/" + taskId + ".png", "trace-result-nl", taskId);
+        // 乱序/迟到：把照片通过回调再次重推不影响 REVIEWING
+        service.handleMediaCheckResult(photoTrace, true);
+        assertThat(taskDao.selectById(taskId).getStatus()).isEqualTo(ImageGenTaskStatus.REVIEWING.name());
+        // 结果审核通过：SUCCEEDED + counted=1，重复通过不重复计次
+        service.handleMediaCheckResult("trace-result-nl", true);
+        service.handleMediaCheckResult("trace-result-nl", true);
+        ImageGenTaskEntity succeeded = taskDao.selectById(taskId);
+        assertThat(succeeded.getStatus()).isEqualTo(ImageGenTaskStatus.SUCCEEDED.name());
+        assertThat(succeeded.getCounted()).isEqualTo(1);
+        // 终态后迟到驳回不改变结果
+        service.handleMediaCheckResult("trace-result-nl", false);
+        assertThat(taskDao.selectById(taskId).getStatus()).isEqualTo(ImageGenTaskStatus.SUCCEEDED.name());
+        assertThat(taskDao.selectById(taskId).getCounted()).isEqualTo(1);
+        assertThat(service.getTask(USER_ID, taskId).getResultUrl()).isNotBlank();
+        assertThat(service.gallery(USER_ID, "pet-egg-1", 1, 10).getTotal()).isEqualTo(1);
+
+        // 宠物破壳后查询仍可回看；删除后按不存在处理
+        jdbc.update("UPDATE ai_pet SET hatch_status = 'HATCHED' WHERE id = 'pet-egg-1'");
+        assertThat(service.getTask(USER_ID, taskId).getStatus()).isEqualTo(ImageGenTaskStatus.SUCCEEDED.name());
+        jdbc.update("UPDATE ai_pet SET deleted_at = 12345 WHERE id = 'pet-egg-1'");
+        assertThatThrownBy(() -> service.getTask(USER_ID, taskId))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_TASK_NOT_FOUND);
+    }
+
+    @Test
+    @DisplayName("自然课结果审核驳回：FAILED 不计次并释放预占，之后可重新申请")
+    void naturalLessonResultRejected_releasesQuota() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+        ImageGenTaskVO vo = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString());
+        Long taskId = Long.valueOf(vo.getTaskId());
+        ImageGenTaskEntity pending = taskDao.selectById(taskId);
+        service.handleMediaCheckResult(pending.getPhotoTraceId(), true);
+        jdbc.update("UPDATE ai_image_task SET status = 'REVIEWING', result_url = 'r', result_trace_id = 'trace-res-reject' WHERE id = ?", taskId);
+        service.handleMediaCheckResult("trace-res-reject", false);
+        ImageGenTaskEntity failed = taskDao.selectById(taskId);
+        assertThat(failed.getStatus()).isEqualTo(ImageGenTaskStatus.FAILED.name());
+        assertThat(failed.getCounted()).isZero();
+
+        ImageGenTaskVO retried = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString());
+        assertThat(retried.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
+    }
+
+    @Test
+    @DisplayName("自然课受理快照蛋图与模板版本：后续破壳或换素材不影响原任务")
+    void naturalLessonSnapshotPersisted() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        String requestId = UUID.randomUUID().toString();
+        ImageGenTaskVO vo = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson", requestId);
+        ImageGenTaskEntity saved = taskDao.selectById(Long.valueOf(vo.getTaskId()));
+        assertThat(saved.getScene()).isEqualTo("natural_lesson");
+        assertThat(saved.getTemplateVersion()).isEqualTo("natural-lesson-v1");
+        assertThat(saved.getIpImageUrl()).isEqualTo("https://oss.eggbabe.com/egg-assets/v1/egg-2.png");
+        assertThat(saved.getRequestId()).isEqualTo(requestId);
+    }
+
+    @Test
+    @DisplayName("自然课失败终态后同一 requestId 再生成：明确失败后允许新请求标识重新申请")
+    void naturalLessonRejected_thenNewRequestSucceeds() {
+        enableNaturalLesson();
+        insertEggPet("pet-egg-1", USER_ID, "FREE", "EGG", 0L);
+        ReflectionTestUtils.setField(service, "dailyLimit", 1);
+        String firstRequestId = UUID.randomUUID().toString();
+        ImageGenTaskVO first = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson", firstRequestId);
+        Long firstId = Long.valueOf(first.getTaskId());
+        // 照片审核驳回：置 FAILED 且不计次
+        jdbc.update("UPDATE ai_image_task SET photo_trace_id = 'trace-photo-reject' WHERE id = ?", firstId);
+        service.handleMediaCheckResult("trace-photo-reject", false);
+        ImageGenTaskEntity rejected = taskDao.selectById(firstId);
+        assertThat(rejected.getStatus()).isEqualTo(ImageGenTaskStatus.FAILED.name());
+        assertThat(rejected.getCounted()).isZero();
+
+        ImageGenTaskVO retried = service.createTask(USER_ID, "pet-egg-1", PHOTO_URL, "natural_lesson",
+                UUID.randomUUID().toString());
+        assertThat(retried.getTaskId()).isNotEqualTo(first.getTaskId());
+        assertThat(retried.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
+    }
+
+    private static String photoUrlFor(long userId) {
+        return OSS_BASE + "/ai-gen/" + userId + "/0123456789abcdef0123456789abcdef.jpg";
+    }
+
+    private void assertCreateFails(String petId, String photoUrl, String scene, int expectedCode) {
+        assertCreateFails(USER_ID, petId, photoUrl, scene, expectedCode);
+    }
+
+    private void assertCreateFails(Long userId, String petId, String photoUrl, String scene, int expectedCode) {
+        assertThatThrownBy(() -> service.createTask(userId, petId, photoUrl, scene, UUID.randomUUID().toString()))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(expectedCode);
     }
 
     @Test

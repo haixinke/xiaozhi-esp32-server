@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.dao.HatchActionDao;
 import xiaozhi.modules.pet.dao.PetEncounterDao;
@@ -47,6 +48,7 @@ public class PetEncounterServiceImpl implements PetEncounterService {
     private final PetEncounterDao encounterDao;
     private final HatchActionDao hatchActionDao;
     private final PetEggAssetResolver eggAssetResolver;
+    private final NaturalLessonPolicy naturalLessonPolicy;
     private final ObjectMapper objectMapper;
 
     @Override
@@ -167,8 +169,34 @@ public class PetEncounterServiceImpl implements PetEncounterService {
             PetEncounterEntity row = encounterByPet.get(pet.getId());
             PetEncounterVO encounterVO = row == null ? null : toEncounterVO(row, nicknameByPet.get(pet.getId()));
             vo.setEncounter(encounterVO);
-            vo.setEggAssetKey(eggAssetResolver.resolveKey(pet, encounterVO));
+            String eggAssetKey = eggAssetResolver.resolveKey(pet, encounterVO);
+            vo.setEggAssetKey(eggAssetKey);
+            // 能力字段由开关、宠物状态、来源与蛋图可用性共同决定；批量在内存判断，避免 N+1
+            vo.setNaturalLessonEnabled(naturalLessonPolicy.canGenerate(pet, eggAssetKey));
         }
+    }
+
+    @Override
+    public String resolveEggAssetKey(PetEntity pet) {
+        if (pet == null) {
+            return null;
+        }
+        PetEncounterEntity row = null;
+        if (pet.getId() != null) {
+            row = encounterDao.selectOne(new QueryWrapper<PetEncounterEntity>()
+                    .eq("pet_id", pet.getId())
+                    .last("limit 1"));
+        }
+        if (row != null) {
+            // 有相遇记录时只按记录中的选蛋编号解析，不用原型默认图覆盖
+            return eggAssetResolver.assetKeyForIndex(row.getEggIndex());
+        }
+        return eggAssetResolver.assetKeyForPrototype(pet.getPrototype());
+    }
+
+    @Override
+    public String resolveEggAssetUrl(PetEntity pet) {
+        return eggAssetResolver.urlForKey(resolveEggAssetKey(pet));
     }
 
     /** 批量读取每只宠物首次成功的 NICKNAME 动作，并从载荷提取 name 字段。 */

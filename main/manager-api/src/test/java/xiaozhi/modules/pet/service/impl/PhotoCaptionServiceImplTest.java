@@ -163,6 +163,22 @@ class PhotoCaptionServiceImplTest {
     }
 
     @Test
+    @DisplayName("drawNaturalLessonCaption - 静态短句池选取、≤15 码点、同种子稳定且不调 LLM")
+    void drawNaturalLessonCaption_staticPoolAndStable() {
+        String a = captionService.drawNaturalLessonCaption(7L);
+        String b = captionService.drawNaturalLessonCaption(7L);
+        assertThat(a).isNotBlank().isEqualTo(b);
+        assertThat(a.codePointCount(0, a.length())).isLessThanOrEqualTo(15);
+        for (long seed = 0; seed < 50; seed++) {
+            String caption = captionService.drawNaturalLessonCaption(seed);
+            assertThat(caption).isNotBlank();
+            assertThat(caption.codePointCount(0, caption.length())).isLessThanOrEqualTo(15);
+            assertThat(caption).doesNotContain("好运").doesNotContain("玉兔");
+        }
+        verify(llmService, times(0)).generateText(anyString());
+    }
+
+    @Test
     @DisplayName("drawCaption - 未知原型回退玉兔池")
     void drawCaption_unknownPrototype_fallbackRabbitPool() {
         when(llmService.generateText(anyString())).thenReturn(null);

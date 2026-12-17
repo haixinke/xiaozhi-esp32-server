@@ -3,8 +3,10 @@ package xiaozhi.modules.pet.service.impl;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,12 +31,16 @@ import xiaozhi.common.config.AliyunOssProperties;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.utils.SpringContextUtils;
+import xiaozhi.modules.pet.config.NaturalLessonPolicy;
+import xiaozhi.modules.pet.config.PetEggAssetResolver;
+import xiaozhi.modules.pet.config.PetEggAssetsProperties;
 import xiaozhi.modules.pet.constant.ImageGenScene;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
 import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.entity.ImageGenTaskEntity;
 import xiaozhi.modules.pet.entity.PetEntity;
+import xiaozhi.modules.pet.service.PetEncounterService;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
 import xiaozhi.modules.wechat.entity.WechatUserEntity;
@@ -75,9 +81,30 @@ class ImageGenTaskServiceImplTest {
     private ImageGenExecutor imageGenExecutor;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private PetEncounterService petEncounterService;
 
+    private PetEggAssetResolver petEggAssetResolver;
     private ImageGenCallbackCache callbackCache;
     private ImageGenTaskServiceImpl service;
+
+    private static PetEggAssetResolver eggResolver(boolean allAssets) {
+        PetEggAssetsProperties properties = new PetEggAssetsProperties();
+        Map<String, String> assets = new LinkedHashMap<>();
+        for (int i = 0; i <= 6; i++) {
+            assets.put("egg-" + i, "https://oss.eggbabe.com/egg-assets/v1/egg-" + i + ".png");
+        }
+        if (!allAssets) {
+            assets.remove("egg-3");
+        }
+        properties.setEggAssets(assets);
+        return new PetEggAssetResolver(properties);
+    }
+
+    private void enableNaturalLesson(PetEntity pet, String eggAssetKey) {
+        ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(true));
+        lenient().when(petEncounterService.resolveEggAssetKey(pet)).thenReturn(eggAssetKey);
+    }
 
     @BeforeAll
     static void initMessageSource() {
@@ -95,8 +122,10 @@ class ImageGenTaskServiceImplTest {
         lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         callbackCache = new ImageGenCallbackCache();
         Clock fixedClock = Clock.fixed(Instant.parse("2026-12-17T04:00:00Z"), ZoneId.of("Asia/Shanghai"));
+        petEggAssetResolver = eggResolver(true);
         service = new ImageGenTaskServiceImpl(petDao, wechatUserDao, mediaCheckService, ossProperties,
-                imageGenExecutor, callbackCache, transactionManager, fixedClock);
+                imageGenExecutor, callbackCache, new NaturalLessonPolicy(false),
+                petEncounterService, petEggAssetResolver, transactionManager, fixedClock);
         ReflectionTestUtils.setField(service, "baseDao", taskDao);
         ReflectionTestUtils.setField(service, "dailyLimit", 3);
         lenient().when(ossProperties.getPublicUrl()).thenReturn("https://oss.eggbabe.com");
@@ -130,11 +159,16 @@ class ImageGenTaskServiceImplTest {
     // ---------- 场景与状态 ----------
 
     @Test
-    @DisplayName("createTask - 未开放场景（natural_lesson/unknown）返回 10234")
+    @DisplayName("createTask - 开关关闭/未知场景返回 10234；natural_lesson 缺少 requestId 按参数校验失败")
     void createTask_sceneUnavailable_rejected() {
         when(petDao.selectOne(any())).thenReturn(pet());
 
         assertThatThrownBy(() -> service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", null))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.PARAM_VALIDATE_FAILED);
+        // 开关默认关闭：带合法 requestId 也拒绝
+        assertThatThrownBy(() -> service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", REQUEST_ID))
                 .isInstanceOf(RenException.class)
                 .extracting(e -> ((RenException) e).getCode())
                 .isEqualTo(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
@@ -143,6 +177,114 @@ class ImageGenTaskServiceImplTest {
                 .extracting(e -> ((RenException) e).getCode())
                 .isEqualTo(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
         verify(taskDao, never()).insert(any(ImageGenTaskEntity.class));
+        verify(mediaCheckService, never()).mediaCheckAsync(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("createTask - 自然课：非 UUID 请求标识按参数校验失败且不占额度")
+    void createTask_naturalLessonInvalidRequestId_rejected() {
+        assertThatThrownBy(() -> service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", "not-uuid"))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.PARAM_VALIDATE_FAILED);
+        verify(taskDao, never()).selectCount(any());
+        verify(taskDao, never()).insert(any(ImageGenTaskEntity.class));
+    }
+
+    @Test
+    @DisplayName("createTask - 自然课：已破壳/来源 DEVICE_BIRTH/蛋图缺失分别拒绝 10234，不调用外部服务")
+    void createTask_naturalLessonEligibility_rejected() {
+        PetEntity hatched = eggPet();
+        hatched.setHatchStatus("HATCHED");
+        when(petDao.selectOne(any())).thenReturn(hatched);
+        enableNaturalLesson(hatched, "egg-2");
+        assertSceneUnavailable(REQUEST_ID);
+
+        PetEntity device = eggPet();
+        device.setSource("DEVICE_BIRTH");
+        when(petDao.selectOne(any())).thenReturn(device);
+        enableNaturalLesson(device, "egg-2");
+        assertSceneUnavailable(REQUEST_ID);
+
+        PetEntity noAsset = eggPet();
+        when(petDao.selectOne(any())).thenReturn(noAsset);
+        lenient().when(petEncounterService.resolveEggAssetKey(noAsset)).thenReturn(null);
+        ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(true));
+        assertSceneUnavailable(REQUEST_ID);
+        verify(taskDao, never()).selectCount(any());
+        verify(taskDao, never()).insert(any(ImageGenTaskEntity.class));
+        verify(mediaCheckService, never()).mediaCheckAsync(anyString(), anyString());
+    }
+
+    private void assertSceneUnavailable(String requestId) {
+        assertThatThrownBy(() -> service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", requestId))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
+    }
+
+    @Test
+    @DisplayName("createTask - 自然课：FREE 孵化中宠物落库 scene/template_version/蛋图快照，普通写真保持原快照")
+    void createTask_naturalLessonSnapshotsSceneAndEggImage() {
+        PetEntity egg = eggPet();
+        when(petDao.selectOne(any())).thenReturn(egg);
+        enableNaturalLesson(egg, "egg-5");
+        when(taskDao.selectCount(any())).thenReturn(0L, 0L);
+        WechatUserEntity wechatUser = new WechatUserEntity();
+        wechatUser.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+        when(mediaCheckService.mediaCheckAsync(eq(PHOTO_URL), eq("openid-1"))).thenReturn("trace-nl-1");
+
+        ImageGenTaskVO vo = service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", REQUEST_ID);
+
+        ArgumentCaptor<ImageGenTaskEntity> insertCaptor = ArgumentCaptor.forClass(ImageGenTaskEntity.class);
+        verify(taskDao).insert(insertCaptor.capture());
+        ImageGenTaskEntity saved = insertCaptor.getValue();
+        assertThat(saved.getScene()).isEqualTo("natural_lesson");
+        assertThat(saved.getTemplateVersion()).isEqualTo(ImageGenScene.NATURAL_LESSON.getTemplateVersion());
+        assertThat(saved.getRequestId()).isEqualTo(REQUEST_ID);
+        assertThat(saved.getIpImageUrl()).isEqualTo("https://oss.eggbabe.com/egg-assets/v1/egg-5.png");
+        assertThat(saved.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
+        assertThat(vo.getScene()).isEqualTo("natural_lesson");
+    }
+
+    @Test
+    @DisplayName("createTask - 自然课幂等重放：即使开关关闭或宠物已破壳也返回原任务")
+    void createTask_naturalLessonReplay_returnsExistingEvenAfterSwitchOffOrHatch() {
+        PetEntity hatched = eggPet();
+        hatched.setHatchStatus("HATCHED");
+        when(petDao.selectOne(any())).thenReturn(hatched);
+        ImageGenTaskEntity existing = task(77L, ImageGenTaskStatus.SUCCEEDED.name());
+        existing.setScene("natural_lesson");
+        existing.setRequestId(REQUEST_ID);
+        existing.setPhotoUrl(PHOTO_URL);
+        when(taskDao.selectOne(any())).thenReturn(existing);
+
+        ImageGenTaskVO vo = service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", REQUEST_ID);
+
+        assertThat(vo.getTaskId()).isEqualTo("77");
+        assertThat(vo.getScene()).isEqualTo("natural_lesson");
+        verify(taskDao, never()).insert(any(ImageGenTaskEntity.class));
+        verify(taskDao, never()).selectCount(any());
+    }
+
+    @Test
+    @DisplayName("createTask - 自然课 NFC 来源孵化中宠物可用")
+    void createTask_naturalLessonNfcEggAccepted() {
+        PetEntity nfc = eggPet();
+        nfc.setSource("NFC");
+        when(petDao.selectOne(any())).thenReturn(nfc);
+        enableNaturalLesson(nfc, "egg-1");
+        when(taskDao.selectCount(any())).thenReturn(0L, 0L);
+        WechatUserEntity wechatUser = new WechatUserEntity();
+        wechatUser.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+        when(mediaCheckService.mediaCheckAsync(anyString(), anyString())).thenReturn("trace-nfc");
+
+        ImageGenTaskVO vo = service.createTask(USER_ID, PET_ID, PHOTO_URL, "natural_lesson", REQUEST_ID);
+
+        assertThat(vo.getScene()).isEqualTo("natural_lesson");
+        assertThat(vo.getStatus()).isEqualTo(ImageGenTaskStatus.PENDING.name());
     }
 
     @Test
@@ -536,6 +678,16 @@ class ImageGenTaskServiceImplTest {
                 .isInstanceOf(RenException.class)
                 .extracting(e -> ((RenException) e).getCode())
                 .isEqualTo(ErrorCode.PET_NOT_FOUND);
+    }
+
+    private static PetEntity eggPet() {
+        PetEntity pet = new PetEntity();
+        pet.setId("pet-1");
+        pet.setUserId(USER_ID);
+        pet.setPrototype("锦鲤");
+        pet.setSource("FREE");
+        pet.setHatchStatus("EGG");
+        return pet;
     }
 
     private static PetEntity pet() {

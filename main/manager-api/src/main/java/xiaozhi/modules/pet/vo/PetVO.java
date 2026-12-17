@@ -106,4 +106,7 @@ public class PetVO {
 
     @Schema(description = "相遇信息；无相遇记录的存量宠物为 null")
     private PetEncounterVO encounter;
+
+    @Schema(description = "是否开放自然课合影：开关开启、本人未删除的 FREE/NFC 孵化中宠物且蛋图可用时为 true")
+    private boolean naturalLessonEnabled;
 }

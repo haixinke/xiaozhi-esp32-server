@@ -108,7 +108,7 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 - `encounter` 白名单：`gift` 必填（`music`/`crayon`/`shell`/`blanket`）、`trait` 必填（活泼/慢热/好奇/温柔）、`beats` 缺省空数组，最多 8 个整数毫秒、非空时从 0 开始严格递增且末值 ≤ 6000。`eggIndex` 与 `encounter` 须同时提供或同时省略；只传其一、越界编号或非法枚举/节拍抛 `PET_ENCOUNTER_INVALID`（10233），不建宠物也不写残缺记录。
 - 行为：先校验相遇参数（如有）→ 按账号领养名额规则（已有任意未删除宠物则 `PET_ALREADY_EXISTS`）→ prototype 后端随机（锦鲤/玉兔，**选蛋外观不参与原型分配**）→ 建 `ai_pet`（EGG、`device_id=null`、设 Model X 基线、不生成档案、`source=FREE`）→ 若提交了相遇字段，同事务写入 `ai_pet_encounter`（`egg_index`、`egg_asset_key=egg-{index}`、`gift_type`、`trait`、`beats` JSON、服务端 `met_at`、`collected=1`）。旧版空请求不产生相遇记录。
 - 出参 `PetVO`（前端 stage=waiting），含 `eggAssetKey` 与可空 `encounter`（无相遇记录为 `null`）。
-- 相遇回读：`GET /pet/list`、`GET /pet/{id}` 及返回宠物的写接口（adopt/hatch/hatch-action/update/scene 等）都会补充 `eggAssetKey` 与 `encounter`，按本人归属批量读取（避免 N+1）。`encounter` 字段：`eggIndex`、`gift`、`trait`、`beats`、`metAt`、`collected`、`nickname`（首次成功的 `NICKNAME` 动作载荷，缺失为空串，后续改名不影响）、`cardNo`（重逢证号，待重逢核销表接入，普通领取为 null）。无记录的存量宠物不返回虚构 `encounter`。
+- 相遇回读：`GET /pet/list`、`GET /pet/{id}` 及返回宠物的写接口（adopt/hatch/hatch-action/update/scene/重逢 redeem 等）都会补充 `eggAssetKey` 与 `encounter`，按本人归属批量读取（避免 N+1）。`encounter` 字段：`eggIndex`、`gift`、`trait`、`beats`、`metAt`、`collected`、`nickname`（首次成功的 `NICKNAME` 动作载荷，缺失为空串，后续改名不影响）、`cardNo`（仅重逢核销新宠回填该次核销的 `keeper_no`，普通免费领取/NFC/无核销记录为 null）。无记录的存量宠物不返回虚构 `encounter`。
 - 自然课合影能力：`PetVO.naturalLessonEnabled` 由 `NaturalLessonPolicy` 与 `pet.image-gen.natural-lesson-enabled`（默认 false，`PET_IMAGE_GEN_NATURAL_LESSON_ENABLED` 覆盖）决定，同时要求本人未删除、`hatchStatus=EGG`、来源 `FREE`/`NFC` 且 `eggAssetKey` 可解析到受控蛋图素材；列表与详情批量在内存判断，缺失素材或开关关闭为 false，旧后端缺字段时小程序默认隐藏入口。课程完成（`LESSON`，课程值「自然课」）不受该字段影响。
 - 蛋图解析：`PetEggAssetResolver` 读取 `pet.egg-assets`（`egg-0`..`egg-6` 映射到受控、可供模型读取的版本化 URL，默认 `https://oss.eggbabe.com/egg-assets/v1/egg-N.png`，可由配置覆盖）。免费领取/重逢按相遇记录的 `eggIndex` 解析；NFC 蛋及其他无相遇记录宠物按原型默认蛋图（锦鲤 `egg-0`、玉兔 `egg-1`）。配置缺失或对应 URL 为空时 `eggAssetKey` 为空，依赖蛋图的能力（如自然课合影）需据此关闭。
 
@@ -153,6 +153,21 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 - `GET /pet/list`：当前用户所有蛋（按 create_date desc）。
 - `PUT /pet/update`：改昵称（无奖励，奖励只在 hatch-action NICKNAME 首次）。
 - `POST /pet/birth` / `GET /pet/detail/{deviceId}`：旧「创建即出生」演示逻辑，待标 `@Deprecated` 迁移。
+
+### 4.7 免费宠物重逢 `GET /pet/reunion` 与 `POST /pet/reunion/redeem`（鉴权 normal）
+
+- 开关与截止时间：`pet.reunion.enabled`（默认 `false`，环境变量 `PET_REUNION_ENABLED`）控制新资格与新核销；`pet.reunion.cutoff-time` 必须为带时区的 ISO-8601 时间点（环境变量 `PET_REUNION_CUTOFF_TIME`），原宠物 `create_date` 严格早于该时间才符合资格；缺失或非法时拒绝签发/核销并在日志告警。已核销查询与重放不受开关关闭影响。
+- 资格对象：当前账号恰好一只未删除、`source=FREE`、`hatchStatus=HATCHED` 的宠物，且账号从未核销（`ai_pet_reunion` 按账号唯一）。多宠、NFC、DEVICE_BIRTH、未破壳、截止时间等于或晚于、缺失创建时间均不发资格。
+- 手机号门槛：`WechatPhoneInterceptor` 不放行 `/pet/reunion` 与 `/pet/reunion/redeem`，已有未绑定且已破壳宠物的受限账号收到 `10228`，不得利用重逢清除门槛。
+- `GET /pet/reunion`（精确路由，避开 `GET /pet/{id}`）：只读，不刷新心情、不调用 LLM、不写库。可参与时 `data.offer={offerId, kind:"virtual", petId, cardNo:null}`；已核销时 `offer=null`，返回永久字符串 `cardNo`，`newPetId` 仅在新宠物仍可见时返回；无资格且未核销时 `offer`、`cardNo` 均 null。
+- `POST /pet/reunion/redeem`：入参 `{ offerId, index, encounter }`，仅这些字段参与核销（`PetReunionRedeemDTO` 忽略未知字段，不接受客户端指定原型、替换目标或来源）。`index` 为 0–6 的整数（0 有效），`encounter` 白名单与 `POST /pet/adopt` 相同，非法返回 `10233 PET_ENCOUNTER_INVALID`。
+- 核销行为（单事务）：沿用领养用户行锁（`PetDao.lockAdoptionUser`）→ 锁后当前读查询 `ai_pet_reunion`（`FOR UPDATE`）→ 命中已核销先做重放判断 → 首次才复验开关/截止时间/唯一活跃 FREE 已破壳宠物及资格绑定的原宠物 → `PetAdoptionModule.replaceForFreeReunion` 只逻辑删除该原宠物并复用免费建蛋逻辑（`source=FREE`、`egg_no=null`、原型随机、新 `petId` 与旧不同）→ 同事务写入 `ai_pet_encounter` 与 `ai_pet_reunion`（插入取自增 id，回填 `keeper_no` 后统一提交）。不调用 NFC 领取、取号或资产更新。
+- 证号规则：`keeper_no` 由 `ai_pet_reunion.id` 派生，最少六位十进制字符串（左补零、不截断、不回收，事务回滚允许间隙），唯一约束 `uk_ai_pet_reunion_keeper_no`。证号归账号永久可读，与 NFC 蛋宝宝编号独立。
+- 请求指纹：`offerId`、规范化后的选蛋编号与白名单 `encounter` 字段（`beats` 顺序有意义）拼成稳定内容后取 SHA-256 摘要，存入 `request_fingerprint`。
+- 重放与错误：同账号、同资格、同指纹重放返回同一 `cardNo` 与新宠物当前快照（不再次建蛋，已破壳返回当前 `HATCHED` 状态）；同资格不同载荷返回 `10231 REUNION_CONFLICT`；已核销但新宠物已删除/被替换返回 `10232 REUNION_PET_UNAVAILABLE`（不泄露旧宠物）；资格无效、来源不符、已换宠、开关关闭或截止时间非法返回 `10230 REUNION_OFFER_INVALID`，不得自动转普通领取；未登录返回登录错误。
+- 出参 `PetReunionRedeemVO { cardNo, pet: PetVO }`：新蛋 `hatchStatus=EGG`、`acceleratedMinutes=0`、`eggNo=null`、`source=FREE`、`eggAssetKey`/`encounter` 按 01 回读（`eggAssetKey=egg-{index}`、`collected=true`、`metAt` 为服务端时间、`nickname` 为空、`cardNo` 为该证号）。
+- 与 NFC/普通领取/删除并发：共用同一用户锁串行化。NFC 先成功则旧重逢资格随原宠物删除而失效（`10230`）；重逢先成功则后续 NFC 按 ADR 0007 替换新免费蛋并保留 `ai_pet_reunion` 核销记录与证号。
+- 说明：旧宠物逻辑删除后，旧宠物 `petId` 的详情/改名/破壳/孵化动作/删除按不存在处理；旧设备 OTA、已签发凭据与会话失效隔离不在本期范围。
 
 ## 5. 关键实现细节
 
@@ -209,10 +224,14 @@ PRD §8 要求「已绑定蛋每天最多一句状态文案，按需生成、当
 | `db/changelog/202607101500.sql` | ai_pet.device_id 放宽为可空 |
 | `db/changelog/202607101600.sql` | ai_pet_hatch_action 建表 |
 | `db/changelog/202612171000.sql` | ai_pet_encounter 相遇记录表（每只宠物唯一） |
+| `db/changelog/202612171001.sql` | ai_pet_reunion 重逢核销记录表（账号/资格/证号唯一） |
 | `pet/dto/PetAdoptDTO.java` | adopt 入参（可选 eggIndex + encounter，旧 inviteCode 兼容忽略） |
 | `pet/dto/PetEncounterDTO.java` | 相遇请求白名单字段（gift/trait/beats） |
 | `pet/entity/PetEncounterEntity.java` + `dao/PetEncounterDao.java` | 相遇记录实体/Mapper |
-| `pet/vo/PetEncounterVO.java` | 相遇回读 VO（含首次昵称与预留 cardNo） |
+| `pet/vo/PetEncounterVO.java` | 相遇回读 VO（含首次昵称与重逢 cardNo） |
+| `pet/dto/PetReunionRedeemDTO.java` / `vo/PetReunionRedeemVO.java` | 重逢核销入参（offerId/index/encounter）与出参（cardNo/pet） |
+| `pet/service/PetReunionService.java` + `impl/PetReunionServiceImpl.java` | 重逢资格判定、offerId 签发/复验、核销单事务编排、证号生成与重放判定 |
+| `pet/controller/PetReunionController.java` | `GET /pet/reunion`、`POST /pet/reunion/redeem` |
 | `pet/config/PetEggAssetsProperties.java` + `PetEggAssetResolver.java` | `pet.egg-assets` 七蛋图配置与解析 |
 | `pet/dto/HatchActionDTO.java` | hatch-action 入参（type, payload） |
 | `pet/constant/HatchActionType.java` | 5 动作枚举（minutes + oneTime + from()） |

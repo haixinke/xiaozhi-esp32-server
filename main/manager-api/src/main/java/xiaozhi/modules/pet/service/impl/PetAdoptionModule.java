@@ -26,6 +26,18 @@ public class PetAdoptionModule {
     /** NFC 领养结果；替换标记属于本次领养事实，不需要调用者重新扫描宠物列表。 */
     public record NfcEgg(PetEntity pet, boolean replacedInvitePet) { }
 
+    /**
+     * 重逢核销替换：复用免费建蛋入口，先逻辑删除资格绑定的原免费宠物释放名额，
+     * 再创建不同 petId 的新免费蛋（source=FREE、eggNo 为空、原型由调用方随机给出）。
+     * 调用方须已持有用户行锁并完成当前读资格复验，且与其他领养共用同一事务。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PetEntity replaceForFreeReunion(Long userId, PetEntity originalPet, String prototype) {
+        validate(userId, prototype);
+        logicallyDelete(userId, originalPet);
+        return insertEgg(userId, prototype, "FREE", null);
+    }
+
     /** 加入领取事务，先判定同原型 NFC 名额，再替换可替换来源宠物并创建新蛋。 */
     @Transactional(rollbackFor = Exception.class)
     public NfcEgg claimNfcEgg(Long userId, String prototype) {
@@ -121,7 +133,14 @@ public class PetAdoptionModule {
         }
     }
 
-    private List<PetEntity> activeForUpdate(Long userId) {
+    /** 锁定用户行：各领养渠道共享同一用户级串行化。 */
+    public void lockUser(Long userId) {
+        // 同原型唯一键不足以约束跨原型的渠道互斥，按 sys_user.id 串行化领养写入。
+        petDao.lockAdoptionUser(userId);
+    }
+
+    /** 当前读锁定账号下所有未删除宠物；调用前必须已取得用户行锁。 */
+    public List<PetEntity> activeForUpdate(Long userId) {
         // 用户锁可能在事务已建立快照之后获得，必须当前读，才能看见等待期间提交的宠物。
         return petDao.selectList(active(userId).last("FOR UPDATE"));
     }
@@ -158,10 +177,5 @@ public class PetAdoptionModule {
         if (!"锦鲤".equals(prototype) && !"玉兔".equals(prototype)) {
             throw new RenException(ErrorCode.PDC_NFC_INVALID_PROTOTYPE);
         }
-    }
-
-    private void lockUser(Long userId) {
-        // 同原型唯一键不足以约束跨原型的渠道互斥，按 sys_user.id 串行化领养写入。
-        petDao.lockAdoptionUser(userId);
     }
 }

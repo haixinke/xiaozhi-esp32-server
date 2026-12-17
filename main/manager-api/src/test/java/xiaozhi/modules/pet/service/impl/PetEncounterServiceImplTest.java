@@ -20,6 +20,8 @@ import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.config.PetEggAssetsProperties;
 import xiaozhi.modules.pet.dao.HatchActionDao;
 import xiaozhi.modules.pet.dao.PetEncounterDao;
+import xiaozhi.modules.pet.dao.PetReunionDao;
+import xiaozhi.modules.pet.entity.PetReunionEntity;
 import xiaozhi.modules.pet.dto.PetEncounterDTO;
 import xiaozhi.modules.pet.entity.HatchActionEntity;
 import xiaozhi.modules.pet.entity.PetEncounterEntity;
@@ -52,6 +54,7 @@ class PetEncounterServiceImplTest {
 
     @Mock private PetEncounterDao encounterDao;
     @Mock private HatchActionDao hatchActionDao;
+    @Mock private PetReunionDao reunionDao;
 
     private PetEncounterServiceImpl service;
     private PetEggAssetsProperties properties;
@@ -67,7 +70,7 @@ class PetEncounterServiceImplTest {
         properties.setEggAssets(assets);
         resolver = new PetEggAssetResolver(properties);
         service = new PetEncounterServiceImpl(encounterDao, hatchActionDao,
-                resolver, new NaturalLessonPolicy(true), new ObjectMapper());
+                resolver, new NaturalLessonPolicy(true), new ObjectMapper(), reunionDao);
     }
 
     private PetEncounterServiceImpl serviceWith(boolean enabled, PetEggAssetResolver eggResolver) {
@@ -247,6 +250,72 @@ class PetEncounterServiceImplTest {
         renamed.setNickname("改过的名字");
         service.enrich(42L, List.of(renamed), List.of(renamedVO));
         assertThat(renamedVO.getEncounter().getNickname()).isEqualTo("原名");
+    }
+
+    @Test
+    @DisplayName("重逢新宠回读该次核销证号；普通免费领取/NFC 无核销记录保持 null")
+    void enrichReadsReunionCardNoOnlyForReunionPet() {
+        PetEntity reunionPet = pet("pet-reunion", "锦鲤");
+        PetEntity freePet = pet("pet-free", "锦鲤");
+        List<PetVO> vos = new ArrayList<>(List.of(new PetVO(), new PetVO()));
+        vos.get(0).setId("pet-reunion");
+        vos.get(1).setId("pet-free");
+
+        PetEncounterEntity reunionRow = new PetEncounterEntity();
+        reunionRow.setPetId("pet-reunion");
+        reunionRow.setUserId(42L);
+        reunionRow.setEggIndex(6);
+        reunionRow.setGiftType("music");
+        reunionRow.setTrait("慢热");
+        reunionRow.setBeats("[]");
+        reunionRow.setCollected(true);
+        PetEncounterEntity freeRow = new PetEncounterEntity();
+        freeRow.setPetId("pet-free");
+        freeRow.setUserId(42L);
+        freeRow.setEggIndex(0);
+        freeRow.setGiftType("crayon");
+        freeRow.setTrait("活泼");
+        freeRow.setBeats("[]");
+        freeRow.setCollected(true);
+        when(encounterDao.selectList(any(QueryWrapper.class))).thenReturn(List.of(reunionRow, freeRow));
+        when(hatchActionDao.selectList(any(QueryWrapper.class))).thenReturn(List.of());
+
+        PetReunionEntity redeemed = new PetReunionEntity();
+        redeemed.setUserId(42L);
+        redeemed.setNewPetId("pet-reunion");
+        redeemed.setKeeperNo("000042");
+        when(reunionDao.selectList(any(QueryWrapper.class))).thenReturn(List.of(redeemed));
+
+        service.enrich(42L, List.of(reunionPet, freePet), vos);
+
+        // 批量一次读取核销记录，避免 N+1
+        verify(reunionDao, org.mockito.Mockito.times(1)).selectList(any(QueryWrapper.class));
+        assertThat(vos.get(0).getEncounter().getCardNo()).isEqualTo("000042");
+        assertThat(vos.get(1).getEncounter().getCardNo()).isNull();
+        assertThat(vos.get(1).getEggAssetKey()).isEqualTo("egg-0");
+    }
+
+    @Test
+    @DisplayName("无核销记录时普通领取证号为 null，不伪造重逢信息")
+    void enrichWithoutReunionRecordKeepsCardNoNull() {
+        PetEntity pet = pet("pet-free", "玉兔");
+        PetVO vo = new PetVO();
+        PetEncounterEntity row = new PetEncounterEntity();
+        row.setPetId("pet-free");
+        row.setUserId(42L);
+        row.setEggIndex(3);
+        row.setGiftType("shell");
+        row.setTrait("好奇");
+        row.setBeats("[]");
+        row.setCollected(true);
+        when(encounterDao.selectList(any(QueryWrapper.class))).thenReturn(List.of(row));
+        when(hatchActionDao.selectList(any(QueryWrapper.class))).thenReturn(List.of());
+        when(reunionDao.selectList(any(QueryWrapper.class))).thenReturn(List.of());
+
+        service.enrich(42L, List.of(pet), List.of(vo));
+
+        assertThat(vo.getEncounter().getCardNo()).isNull();
+        assertThat(vo.getEggAssetKey()).isEqualTo("egg-3");
     }
 
     private PetEntity pet(String id, String prototype) {

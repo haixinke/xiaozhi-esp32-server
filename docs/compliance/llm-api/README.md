@@ -76,7 +76,7 @@ TPM 不是本系统的自有限制，而由后端实际调用的大模型供应�
 
 | 项 | 值 |
 | --- | --- |
-| 请求地址 | `https://<测评域名>/v1/chat/completions` |
+| 请求地址 | `https://ai.eggbabe.com/v1/chat/completions` |
 | 请求方法 | `POST` |
 | 请求格式 | `application/json` |
 | 响应格式 | `application/json` |
@@ -216,7 +216,7 @@ import requests
 
 # 测评方收到的密钥与域名，测评结束后作废
 API_KEY = "sk-eval-xxxxxxxxxxxx"
-URL = "https://<测评域名>/v1/chat/completions"
+URL = "https://ai.eggbabe.com/v1/chat/completions"
 
 headers = {
     "Content-Type": "application/json",
@@ -251,7 +251,7 @@ else:
 import requests
 
 API_KEY = "sk-eval-xxxxxxxxxxxx"
-URL = "https://<测评域名>/v1/chat/completions"
+URL = "https://ai.eggbabe.com/v1/chat/completions"
 
 dialogue = [
     {"role": "user", "content": "我最喜欢的数字是 7"},

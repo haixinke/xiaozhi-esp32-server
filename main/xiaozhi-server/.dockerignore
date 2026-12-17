@@ -28,6 +28,9 @@ config/assets/wakeup_words/
 config/assets/bind_code/
 
 # 测试与文档
+tests/
+.pytest_cache/
+.coverage*
 performance_tester/
 docs/
 *.md

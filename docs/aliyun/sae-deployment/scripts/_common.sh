@@ -22,30 +22,21 @@ _acr_login() {
 
 # ====== 准备 buildx 构建器 ======
 _prepare_builder() {
-  local BUILDER_NAME="sae-builder"
-  local BUILDKITD_CONFIG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/buildkitd.toml"
+  local name="$1" config="$2"
 
-  if ! docker buildx inspect "${BUILDER_NAME}" >/dev/null 2>&1; then
-    echo "🔧 创建 buildx 构建器: ${BUILDER_NAME} [config: ${BUILDKITD_CONFIG}]"
-    docker buildx create --name "${BUILDER_NAME}" --use --bootstrap \
-      --driver docker-container \
-      --config "${BUILDKITD_CONFIG}"
+  # 已有构建器只尝试启动，临时错误时保留缓存卷并返回失败。
+  if docker buildx inspect "$name" >/dev/null 2>&1; then
+    docker buildx inspect "$name" --bootstrap >/dev/null
   else
-    docker buildx use "${BUILDER_NAME}"
-    # 如果 builder 未运行，重建以加载新配置
-    if ! docker buildx inspect "${BUILDER_NAME}" --bootstrap 2>/dev/null | grep -q "running"; then
-      echo "🔄 重建 buildx 构建器以加载新配置..."
-      docker buildx rm "${BUILDER_NAME}" 2>/dev/null || true
-      docker buildx create --name "${BUILDER_NAME}" --use --bootstrap \
-        --driver docker-container \
-        --config "${BUILDKITD_CONFIG}"
-    fi
+    docker buildx create --name "$name" --bootstrap \
+      --driver docker-container --buildkitd-config "$config"
   fi
 }
 
-# ====== 初始化 ======
+# 其他服务沿用原来的默认构建器。
 init() {
   _acr_login
-  _prepare_builder
-  echo "📌 版本: ${VERSION}  平台: ${PLATFORM}  仓库: ${REGISTRY}"
+  _prepare_builder sae-builder "$(dirname "${BASH_SOURCE[0]}")/buildkitd.toml"
+  docker buildx use sae-builder
+  echo "版本: ${VERSION}  平台: ${PLATFORM}  仓库: ${REGISTRY}"
 }

@@ -79,34 +79,25 @@ pip install aliyun-sae-cli
 
 ### 3.3 项目目录约定
 
-```text
-sae-deployment/
-├── scripts/
-│   └── build-push.sh      ← 构建推送脚本
-└── ../sae-deployment-handbook.md
-```
-
-脚本位于 `docs/aliyun/sae-deployment/scripts/build-push.sh`，已配置 ACR 地址与自动登录。
+从仓库根目录运行 `scripts/run-build-*.sh`。这些入口调用 `docs/aliyun/sae-deployment/scripts/` 下对应服务的构建脚本，ACR 仓库与默认平台在 `_common.sh` 中配置。
 
 ---
 
 ## 4. 构建镜像并推送 ACR
 
-```bash
-完整脚本位于 `docs/aliyun/sae-deployment/scripts/build-push.sh`，使用方式：
+聊天服务沿用以下命令。没有设置 `ACR_PASSWORD` 时，在终端提示后输入密码，输入内容不回显。
 
 ```bash
-# 在项目根目录执行
-export ACR_USERNAME="<你的阿里云账号>"
-export ACR_PASSWORD="<你的密码或RAM子账号AccessKey>"
-bash docs/aliyun/sae-deployment/scripts/build-push.sh
+VERSION=egg-1.13 bash scripts/run-build-xiaozhi.sh
 ```
 
-也可手动指定版本号：
+首次发布在同一 ACR 仓库生成 `xiaozhi-server:deps-<摘要>`，再推送业务版本。摘要取决于目标平台、Dockerfile 的依赖阶段和 `requirements.txt`。仅修改业务代码或版本号会复用已有依赖镜像。部署时选择业务版本，保留 `deps-` 前缀给构建脚本使用。
 
-```bash
-VERSION=v1.0 bash docs/aliyun/sae-deployment/scripts/build-push.sh
-```
+上游 Python 镜像和系统补丁更新不会自动改变摘要。需要刷新时，在发布命令前加 `REFRESH_DEPS=1`，这会重建并推送依赖标签，再发布指定的业务版本。
+
+聊天服务使用独立的 `sae-xiaozhi` 构建器。首次创建时优先读取 `~/.config/xiaozhi-server/buildkitd.toml`，没有配置时使用项目的 `buildkitd.toml`。个人加速地址只写入本机文件。已创建的构建器不会自动重载该文件。若需调整，确认没有正在进行的构建后，可执行 `docker buildx rm --keep-state sae-xiaozhi`，下次发布会使用保留的缓存重新创建构建器。
+
+后端和管理前端的入口分别是 `scripts/run-build-manager.sh` 和 `scripts/run-build-web.sh`。
 
 ---
 

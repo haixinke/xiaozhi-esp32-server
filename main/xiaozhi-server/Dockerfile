@@ -1,3 +1,5 @@
+# 本地构建默认使用同文件内的依赖阶段，SAE 发布时传入 ACR 依赖镜像。
+ARG RUNTIME_BASE=dependencies
 FROM python:3.12-slim AS builder
 
 WORKDIR /app
@@ -12,11 +14,11 @@ RUN set -e; \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --upgrade pip \
-    && pip install -r requirements.txt
+    pip install --disable-pip-version-check -r requirements.txt
 
-FROM python:3.12-slim AS runner
+FROM python:3.12-slim AS dependencies
 WORKDIR /app
 
 RUN set -e; \
@@ -33,12 +35,15 @@ RUN set -e; \
 
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
-COPY --chown=app:app . .
 
-# 创建运行时所需目录（NAS 挂载点）
+# 在基础层准备 NAS 挂载点，发布代码时无需再次遍历 /app。
 RUN mkdir -p /app/models /app/data /app/tmp /app/music \
-    && chown -R app:app /app \
-    && chmod +x /app/start.sh
+    && chown app:app /app /app/models /app/data /app/tmp /app/music
+
+FROM ${RUNTIME_BASE} AS runner
+# 使用数字 UID/GID 和独立复制层，无需读取或执行远端基础镜像中的文件。
+COPY --link --chown=1001:1001 . /app/
+COPY --link --chown=1001:1001 --chmod=755 start.sh /app/start.sh
 
 ENV PYTHONUNBUFFERED=1 \
     TZ=Asia/Shanghai \

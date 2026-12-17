@@ -38,8 +38,10 @@ public class WechatPhoneInterceptor implements HandlerInterceptor {
     private boolean isRecoveryOrIncubation(String method, String path) {
         // 精确区分读写，避免把资料读取的恢复豁免扩展到后续业务操作。
         if ("GET".equals(method)) {
+            // /pet/reunion 是重逢资格查询而非宠物恢复，受限账号须先处理 10228，不得借重逢绕过门槛。
             return "/wechat/profile".equals(path) || "/pet/list".equals(path)
-                    || path.matches("/pet/[^/]+") || path.matches("/pet/[^/]+/hatch-actions")
+                    || (path.matches("/pet/[^/]+") && !"/pet/reunion".equals(path))
+                    || path.matches("/pet/[^/]+/hatch-actions")
                     || "/pdc/nfc/claim/preview".equals(path);
         }
         if ("POST".equals(method)) {

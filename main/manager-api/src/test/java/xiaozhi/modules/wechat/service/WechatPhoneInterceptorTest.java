@@ -64,7 +64,8 @@ class WechatPhoneInterceptorTest {
 
     @ParameterizedTest
     @CsvSource({"GET,/agent/chat-history/list", "POST,/drawing/session", "GET,/star/balance",
-            "PUT,/wechat/profile", "DELETE,/pet/pet-1", "PUT,/pet/pet-1/scene"})
+            "PUT,/wechat/profile", "DELETE,/pet/pet-1", "PUT,/pet/pet-1/scene",
+            "GET,/pet/reunion", "POST,/pet/reunion/redeem"})
     void unboundHatchedAccountCannotCallLaterBusiness(String method, String path) throws Exception {
         when(gate.requiresPhoneBinding(7L)).thenReturn(true);
 

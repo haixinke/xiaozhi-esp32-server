@@ -12,7 +12,7 @@
 | [后端服务](main/manager-api/CLAUDE.md) | `main/manager-api/` | Java 21、Spring Boot，管理端与小程序业务接口、设备管理、聊天配置。HTTP 端口 8002，路径前缀 `/xiaozhi` |
 | [管理后台前端（智控台）](main/manager-web/CLAUDE.md) | `main/manager-web/` | Vue 2、Element UI，开发端口 8001 |
 
-**工作范围限制**　`main/digital-human/` 和 `main/manager-mobile/` 始终排除在工作范围之外，不读取、修改、构建或引用其中的内容。
+**工作范围限制**　`main/digital-human/、main/miniprogram/` 和 `main/manager-mobile/` 始终排除在工作范围之外，不读取、修改、构建或引用其中的内容。
 
 ### 独立仓库
 

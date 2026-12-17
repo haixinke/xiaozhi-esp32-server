@@ -795,7 +795,7 @@ class PdcNfcClaimInviteReplacementIntegrationTest extends MySqlContainerSupport 
             CompanionDaysService companionDaysService = mock(CompanionDaysService.class);
             return new PetServiceImpl(petDao, null, llmService, null, null, null, null,
                     null, null, null, null, petCollectionCardService, null, wechatPhoneGate, null,
-                    companionDaysService, adoptionModule);
+                    companionDaysService, adoptionModule, null);
         }
     }
 }

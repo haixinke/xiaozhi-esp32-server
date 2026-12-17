@@ -393,6 +393,8 @@ public interface ErrorCode {
     int REUNION_OFFER_INVALID = 10230; // 重逢资格失效、已换宠、来源不符或标识无效
     int REUNION_CONFLICT = 10231; // 已用资格提交了不同内容
     int REUNION_PET_UNAVAILABLE = 10232; // 已核销的新宠物不再可见
+    // 宠物相遇信息校验
+    int PET_ENCOUNTER_INVALID = 10233; // 选蛋或相遇参数不合法
 
     // 用户反馈相关错误码
     int FEEDBACK_SUBMIT_TOO_FREQUENTLY = 10330; // 反馈提交过于频繁，请稍后再试

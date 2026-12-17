@@ -55,10 +55,11 @@ class PostHatchDeviceAccessTest {
     @BeforeEach
     void setup() {
         mocks = MockitoAnnotations.openMocks(this);
+        lenient().when(petDao.selectCount(any())).thenReturn(1L);
         WechatPhoneGate phoneGate = new WechatPhoneGate(wechatUserDao, petDao);
         otaTarget = new DeviceServiceImpl(null, null, null, redisUtils, null, null, phoneGate);
         configService = new ConfigServiceImpl(null, deviceService, null, agentService, null,
-                redisUtils, null, null, null, null, null, null, null, null);
+                redisUtils, null, null, null, null, null, null, null, null, phoneGate);
     }
 
     @AfterEach
@@ -120,6 +121,28 @@ class PostHatchDeviceAccessTest {
     }
 
     @Test
+    void deletedPetDeviceCannotUseAgentModelsOrObtainWebsocketCredentials() {
+        when(petDao.selectCount(any())).thenReturn(0L);
+        when(deviceService.getDeviceByMacAddress("pet-device")).thenReturn(device());
+
+        assertThatThrownBy(() -> configService.getAgentModels("pet-device", Map.of()))
+                .isInstanceOfSatisfying(RenException.class,
+                        error -> org.assertj.core.api.Assertions.assertThat(error.getCode())
+                                .isEqualTo(ErrorCode.OTA_DEVICE_NOT_FOUND));
+
+        DeviceServiceImpl ota = spy(otaTarget);
+        doReturn(device()).when(ota).getDeviceByMacAddress("pet-device");
+        DeviceReportReqDTO report = new DeviceReportReqDTO();
+        DeviceReportReqDTO.BoardInfo board = new DeviceReportReqDTO.BoardInfo();
+        board.setType("wechat-egg-miniprogram");
+        report.setBoard(board);
+        assertThatThrownBy(() -> ota.checkDeviceActive("pet-device", "client", report))
+                .isInstanceOfSatisfying(RenException.class,
+                        error -> org.assertj.core.api.Assertions.assertThat(error.getCode())
+                                .isEqualTo(ErrorCode.OTA_DEVICE_NOT_FOUND));
+    }
+
+    @Test
     void hardwareDeviceDoesNotNeedWechatPhoneBinding() {
         DeviceEntity hardware = device();
         hardware.setBoard("esp32");
@@ -148,6 +171,8 @@ class PostHatchDeviceAccessTest {
     void unboundAccountWithNoActiveHatchedPetKeepsExistingDeviceAccess() {
         when(deviceService.getDeviceByMacAddress("pet-device")).thenReturn(device());
         unboundWechatAccount(0L);
+        // 该用例验证私有配置不因手机号门槛变化；设备仍关联一只未删除宠物。
+        when(petDao.selectCount(any())).thenReturn(1L);
 
         assertThatThrownBy(() -> configService.getAgentModels("pet-device", Map.of()))
                 .isInstanceOfSatisfying(RenException.class,
@@ -160,7 +185,8 @@ class PostHatchDeviceAccessTest {
         WechatUserEntity mapping = new WechatUserEntity();
         mapping.setUserId(7L);
         when(wechatUserDao.selectList(any())).thenReturn(List.of(mapping));
-        when(petDao.selectCount(any())).thenReturn(activeHatchedPets);
+        // 首次为手机号门槛的已破壳宠计数，后续为设备活跃宠物校验。
+        when(petDao.selectCount(any())).thenReturn(activeHatchedPets, 1L);
     }
 
     private DeviceEntity device() {

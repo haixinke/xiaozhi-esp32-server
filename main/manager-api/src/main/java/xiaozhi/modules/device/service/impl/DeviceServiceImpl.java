@@ -198,6 +198,8 @@ public class DeviceServiceImpl extends BaseServiceImpl<DeviceDao, DeviceEntity> 
         DeviceEntity deviceById = getDeviceByMacAddress(macAddress);
         // OTA 是匿名入口，必须在生成任何连接凭据之前验证数据库设备对应的手机号。
         wechatPhoneGate.requireDeviceAccess(deviceById);
+        // ADR 0006：旧小程序设备的宠物被逻辑删除/替换后不得继续获取 WebSocket 凭据。
+        wechatPhoneGate.requirePetDeviceAccess(deviceById);
 
         // 设备未绑定，则返回当前上传的固件信息（不更新）以此兼容旧固件版本
         if (deviceById == null) {

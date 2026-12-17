@@ -1,10 +1,12 @@
 package xiaozhi.modules.pet.service;
 
+import xiaozhi.modules.pet.dto.PetReunionRedeemDTO;
 import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.entity.PetReunionEntity;
+import xiaozhi.modules.pet.vo.PetReunionRedeemVO;
 import xiaozhi.modules.pet.vo.PetReunionVO;
 
-/** 免费宠物重逢资格、资格标识复验与证号读取（核销事务由领养模块编排）。 */
+/** 免费宠物重逢资格、资格标识复验、核销与证号读取（领养模块承担加锁、名额与建蛋）。 */
 public interface PetReunionService {
 
     /**
@@ -14,6 +16,17 @@ public interface PetReunionService {
      * @return 可参与时带 offer；已核销时带 cardNo 和可见的 newPetId；否则均为空
      */
     PetReunionVO getReunion(Long userId);
+
+    /**
+     * 核销重逢资格并返回永久证号与新宠物当前快照。
+     * 单事务内加锁、复验资格、替换原免费宠物、写相遇与核销记录；任何失败整笔回滚。
+     * 同账号同资格同规范化指纹重放返回同一证号及新宠物当前快照。
+     *
+     * @param userId 登录账号ID
+     * @param dto    重生核销请求
+     * @return 证号与新宠物快照
+     */
+    PetReunionRedeemVO redeem(Long userId, PetReunionRedeemDTO dto);
 
     /**
      * 复验 offerId 签名及其与当前账号、配置截止时间的绑定关系。

@@ -229,6 +229,7 @@ class ImageGenTaskServiceImplTest {
         ImageGenTaskEntity task = task(3L, ImageGenTaskStatus.REVIEWING.name());
         task.setResultUrl("https://oss.eggbabe.com/ai-gen/1001/3.png");
         when(taskDao.selectOne(any())).thenReturn(task);
+        when(petDao.selectOne(any())).thenReturn(pet());
 
         ImageGenTaskVO reviewing = service.getTask(USER_ID, 3L);
         assertThat(reviewing.getResultUrl()).isNull();
@@ -253,6 +254,19 @@ class ImageGenTaskServiceImplTest {
         task.setPetId("pet-1");
         task.setStatus(status);
         return task;
+    }
+
+    @Test
+    @DisplayName("getTask - 宠物已删除时旧任务按不存在处理（ADR 0006）")
+    void getTask_petDeletedReturnsNotFound() {
+        ImageGenTaskEntity task = task(4L, ImageGenTaskStatus.SUCCEEDED.name());
+        when(taskDao.selectOne(any())).thenReturn(task);
+        when(petDao.selectOne(any())).thenReturn(null);
+
+        assertThatThrownBy(() -> service.getTask(USER_ID, 4L))
+                .isInstanceOf(RenException.class)
+                .extracting(e -> ((RenException) e).getCode())
+                .isEqualTo(ErrorCode.IMAGE_GEN_TASK_NOT_FOUND);
     }
 
     @Test

@@ -52,4 +52,24 @@ public class WechatPhoneGate {
             throw new RenException(ErrorCode.WECHAT_PHONE_REQUIRED);
         }
     }
+
+    /**
+     * 旧版小程序虚拟设备只允许在仍绑定该账号一只未删除宠物时获取 OTA/配置凭据；
+     * 宠物被逻辑删除或被替换后旧设备按不存在处理，实体设备（非 wechat-egg-miniprogram）不受影响。
+     */
+    public void requirePetDeviceAccess(DeviceEntity device) {
+        if (device == null || !"wechat-egg-miniprogram".equals(device.getBoard())) {
+            return;
+        }
+        if (device.getUserId() == null || StringUtils.isBlank(device.getId())) {
+            throw new RenException(ErrorCode.OTA_DEVICE_NOT_FOUND);
+        }
+        Long activePets = petDao.selectCount(new QueryWrapper<PetEntity>()
+                .eq("user_id", device.getUserId())
+                .eq("device_id", device.getId())
+                .eq("deleted_at", 0));
+        if (activePets == null || activePets <= 0) {
+            throw new RenException(ErrorCode.OTA_DEVICE_NOT_FOUND);
+        }
+    }
 }

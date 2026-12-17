@@ -119,6 +119,9 @@ class ConnectionHandler:
         )
 
         self.need_bind = False  # 是否需要绑定设备
+        # 旧版小程序虚拟设备得到的私有配置携带 pet_session_guard=true，
+        # 会话期间周期性校验关联宠物是否仍活跃（ADR 0006 已删除宠物的访问隔离）。
+        self.pet_session_guard = False
         # 对话旁白流式过滤器：吞掉括号/星号包裹的非对白描述，状态跨 chunk 保持
         self.dialogue_aside_filter = DialogueAsideFilter()
         self.bind_completed_event = asyncio.Event()
@@ -1069,6 +1072,7 @@ class ConnectionHandler:
             self.config["mcp_forward_speaker"] = private_config["mcp_forward_speaker"]
         if private_config.get("context_providers", None) is not None:
             self.config["context_providers"] = private_config["context_providers"]
+        self.pet_session_guard = bool(private_config.get("pet_session_guard", False))
 
         # 注入替换词到 TTS 模块配置
         if private_config.get("correct_words", None) is not None:
@@ -2062,10 +2066,32 @@ class ConnectionHandler:
         except Exception as e:
             self.logger.bind(tag=TAG).error(f"Chat and close error: {str(e)}")
 
+    async def _is_pet_session_active(self) -> bool:
+        """校验旧设备关联宠物是否仍活跃；接口异常时保持现有会话，只有明确 false 才失效。"""
+        try:
+            from config.manage_api_client import check_pet_session_active
+
+            active = await check_pet_session_active(self.device_id)
+            return active is not False
+        except Exception as e:
+            self.logger.bind(tag=TAG).warning(f"宠物会话活跃校验失败，保持连接: {e}")
+            return True
+
     async def _check_timeout(self):
         """检查连接超时"""
         try:
             while not self.stop_event.is_set():
+                if self.pet_session_guard and not await self._is_pet_session_active():
+                    # 旧宠物已被逻辑删除/替换：关闭已建立的旧会话
+                    self.logger.bind(tag=TAG).info("旧宠物已不可用，关闭会话")
+                    self.stop_event.set()
+                    try:
+                        await self.close(self.websocket)
+                    except Exception as close_error:
+                        self.logger.bind(tag=TAG).error(
+                            f"关闭失效宠物会话时出错: {close_error}"
+                        )
+                    break
                 last_activity_time = self.last_activity_time
                 if self.need_bind:
                     last_activity_time = self.first_activity_time

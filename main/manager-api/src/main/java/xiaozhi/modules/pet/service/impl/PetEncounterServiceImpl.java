@@ -3,18 +3,20 @@ package xiaozhi.modules.pet.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.dao.HatchActionDao;
 import xiaozhi.modules.pet.dao.PetEncounterDao;
+import xiaozhi.modules.pet.dao.PetReunionDao;
 import xiaozhi.modules.pet.dto.PetEncounterDTO;
 import xiaozhi.modules.pet.entity.HatchActionEntity;
 import xiaozhi.modules.pet.entity.PetEncounterEntity;
 import xiaozhi.modules.pet.entity.PetEntity;
+import xiaozhi.modules.pet.entity.PetReunionEntity;
 import xiaozhi.modules.pet.service.PetEncounterRequest;
 import xiaozhi.modules.pet.service.PetEncounterService;
 import xiaozhi.modules.pet.vo.PetEncounterVO;
@@ -35,7 +37,6 @@ import java.util.Set;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class PetEncounterServiceImpl implements PetEncounterService {
 
     private static final Set<String> GIFT_WHITELIST = Set.of("music", "crayon", "shell", "blanket");
@@ -48,6 +49,25 @@ public class PetEncounterServiceImpl implements PetEncounterService {
     private final HatchActionDao hatchActionDao;
     private final PetEggAssetResolver eggAssetResolver;
     private final ObjectMapper objectMapper;
+    /** 重逢核销记录：用于回读该次重逢对应的天使饲养员证号，可为空（仅普通领取场景）。 */
+    private final PetReunionDao petReunionDao;
+
+    /** 仅普通领取场景（测试）使用的构造，无重逢证号回读。 */
+    public PetEncounterServiceImpl(PetEncounterDao encounterDao, HatchActionDao hatchActionDao,
+                                   PetEggAssetResolver eggAssetResolver, ObjectMapper objectMapper) {
+        this(encounterDao, hatchActionDao, eggAssetResolver, objectMapper, null);
+    }
+
+    @Autowired
+    public PetEncounterServiceImpl(PetEncounterDao encounterDao, HatchActionDao hatchActionDao,
+                                   PetEggAssetResolver eggAssetResolver, ObjectMapper objectMapper,
+                                   PetReunionDao petReunionDao) {
+        this.encounterDao = encounterDao;
+        this.hatchActionDao = hatchActionDao;
+        this.eggAssetResolver = eggAssetResolver;
+        this.objectMapper = objectMapper;
+        this.petReunionDao = petReunionDao;
+    }
 
     @Override
     public PetEncounterRequest validate(Integer eggIndex, PetEncounterDTO encounter) {
@@ -147,6 +167,7 @@ public class PetEncounterServiceImpl implements PetEncounterService {
         }
         Map<String, PetEncounterEntity> encounterByPet = new HashMap<>();
         Map<String, String> nicknameByPet = new HashMap<>();
+        Map<String, String> cardNoByPet = new HashMap<>();
         if (userId != null && !petIds.isEmpty()) {
             List<PetEncounterEntity> rows = encounterDao.selectList(new QueryWrapper<PetEncounterEntity>()
                     .eq("user_id", userId)
@@ -157,6 +178,7 @@ public class PetEncounterServiceImpl implements PetEncounterService {
                 }
             }
             nicknameByPet = loadFirstNicknames(petIds);
+            cardNoByPet = loadReunionCardNos(userId, petIds);
         }
         for (int i = 0; i < pets.size() && i < vos.size(); i++) {
             PetEntity pet = pets.get(i);
@@ -165,10 +187,31 @@ public class PetEncounterServiceImpl implements PetEncounterService {
                 continue;
             }
             PetEncounterEntity row = encounterByPet.get(pet.getId());
-            PetEncounterVO encounterVO = row == null ? null : toEncounterVO(row, nicknameByPet.get(pet.getId()));
+            PetEncounterVO encounterVO = row == null
+                    ? null : toEncounterVO(row, nicknameByPet.get(pet.getId()), cardNoByPet.get(pet.getId()));
             vo.setEncounter(encounterVO);
             vo.setEggAssetKey(eggAssetResolver.resolveKey(pet, encounterVO));
         }
+    }
+
+    /** 批量读取仍可见的重逢新宠物对应的证号；仅重逢新宠有证号，普通领取/NFC 无记录。 */
+    private Map<String, String> loadReunionCardNos(Long userId, List<String> petIds) {
+        Map<String, String> cardNoByPet = new HashMap<>();
+        if (petReunionDao == null) {
+            return cardNoByPet;
+        }
+        List<PetReunionEntity> rows = petReunionDao.selectList(new QueryWrapper<PetReunionEntity>()
+                .eq("user_id", userId)
+                .in("new_pet_id", petIds));
+        if (rows == null) {
+            return cardNoByPet;
+        }
+        for (PetReunionEntity row : rows) {
+            if (row != null && row.getNewPetId() != null && row.getKeeperNo() != null) {
+                cardNoByPet.put(row.getNewPetId(), row.getKeeperNo());
+            }
+        }
+        return cardNoByPet;
     }
 
     /** 批量读取每只宠物首次成功的 NICKNAME 动作，并从载荷提取 name 字段。 */
@@ -204,7 +247,7 @@ public class PetEncounterServiceImpl implements PetEncounterService {
         }
     }
 
-    private PetEncounterVO toEncounterVO(PetEncounterEntity row, String nickname) {
+    private PetEncounterVO toEncounterVO(PetEncounterEntity row, String nickname, String cardNo) {
         PetEncounterVO vo = new PetEncounterVO();
         vo.setEggIndex(row.getEggIndex());
         vo.setGift(row.getGiftType());
@@ -213,8 +256,8 @@ public class PetEncounterServiceImpl implements PetEncounterService {
         vo.setMetAt(row.getMetAt());
         vo.setCollected(Boolean.TRUE.equals(row.getCollected()));
         vo.setNickname(nickname == null ? "" : nickname);
-        // 重逢证号由 02 的 ai_pet_reunion 表提供，本工单先预留空值。
-        vo.setCardNo(null);
+        // 仅重逢新宠携带证号，普通免费领取/NFC/无核销记录保持为空。
+        vo.setCardNo(cardNo);
         return vo;
     }
 

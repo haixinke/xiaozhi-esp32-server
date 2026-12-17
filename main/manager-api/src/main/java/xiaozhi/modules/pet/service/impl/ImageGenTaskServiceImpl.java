@@ -145,6 +145,17 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         if (task == null) {
             throw new RenException(ErrorCode.IMAGE_GEN_TASK_NOT_FOUND);
         }
+        // ADR 0006：宠物已删除时查询旧任务按不存在处理，保留库内任务与照片不级联删除。
+        boolean petVisible;
+        try {
+            requireOwnedPet(userId, task.getPetId());
+            petVisible = true;
+        } catch (RenException e) {
+            petVisible = false;
+        }
+        if (!petVisible) {
+            throw new RenException(ErrorCode.IMAGE_GEN_TASK_NOT_FOUND);
+        }
         return toVO(task);
     }
 

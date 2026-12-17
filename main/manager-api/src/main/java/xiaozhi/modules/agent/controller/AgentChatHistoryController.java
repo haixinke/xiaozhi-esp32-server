@@ -46,6 +46,7 @@ import xiaozhi.modules.agent.vo.AgentChatHistoryListVO;
 import xiaozhi.modules.agent.service.AgentService;
 import xiaozhi.modules.agent.service.biz.AgentChatHistoryBizService;
 import xiaozhi.modules.agent.vo.DailyUserChatCountVO;
+import xiaozhi.modules.pet.service.PetService;
 import xiaozhi.modules.security.user.SecurityUser;
 import xiaozhi.modules.subscription.enums.FeatureCode;
 import xiaozhi.modules.subscription.service.SubscriptionService;
@@ -60,6 +61,8 @@ public class AgentChatHistoryController {
     private final AgentService agentService;
     private final SubscriptionService subscriptionService;
     private final RedisUtils redisUtils;
+    /** 宠物可见性校验：旧设备关联宠物删除后历史聊天按不存在处理。 */
+    private final PetService petService;
 
     /**
      * 小智服务聊天上报请求
@@ -99,6 +102,10 @@ public class AgentChatHistoryController {
         UserDetail user = SecurityUser.getUser();
         if (!agentService.checkAgentPermission(agentId, user.getId())) {
             throw new RenException(ErrorCode.CHAT_HISTORY_NO_PERMISSION);
+        }
+        if (petService.isAgentRetired(agentId)) {
+            // ADR 0006：旧宠物已删除，历史聊天不再可见（库内记录保留）
+            return new Result<PageData<AgentChatHistoryListVO>>().ok(new PageData<>(List.of(), 0));
         }
 
         PageData<AgentChatHistoryListVO> page = agentChatHistoryService.getChatHistoryList(agentId, macAddress,

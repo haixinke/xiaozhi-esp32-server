@@ -28,6 +28,15 @@ public class ImageGenTaskEntity {
     @Schema(description = "宠物ID")
     private String petId;
 
+    @Schema(description = "生图场景: portrait/natural_lesson")
+    private String scene;
+
+    @Schema(description = "客户端幂等请求标识（同账号唯一，可空）")
+    private String requestId;
+
+    @Schema(description = "生成模板版本快照（可空，历史任务沿用旧模板）")
+    private String templateVersion;
+
     @Schema(description = "用户照片OSS URL")
     private String photoUrl;
 

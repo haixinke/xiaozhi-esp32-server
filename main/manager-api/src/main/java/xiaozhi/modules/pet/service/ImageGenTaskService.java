@@ -15,17 +15,20 @@ import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 public interface ImageGenTaskService {
 
     /**
-     * 创建生图任务：校验登录/宠物归属/配额/照片URL，提交照片内容审核后落库（PENDING）。
+     * 创建生图任务：校验登录/场景/宠物归属/照片URL/幂等/配额，按账号串行落库 PENDING 预占，
+     * 事务外提交照片内容审核并绑定 trace_id。
      *
-     * @param userId   当前用户ID
-     * @param petId    目标宠物ID（必须属于该用户且未删除，否则 PET_NOT_FOUND）
-     * @param photoUrl 用户照片 OSS URL（必须是本 bucket ai-gen 前缀）
-     * @return 任务视图（taskId + PENDING）
+     * @param userId    当前用户ID
+     * @param petId     目标宠物ID（必须属于该用户且未删除，否则 PET_NOT_FOUND）
+     * @param photoUrl  用户照片 OSS URL（必须是当前账号 ai-gen 上传目录下的上传文件）
+     * @param scene     场景编码，空按普通写真 portrait 处理；未知或未开放场景抛 10234
+     * @param requestId 幂等请求标识（UUID，可空）；同账号重复提交且内容一致时返回原任务
+     * @return 任务视图（含 taskId/status/scene）
      */
-    ImageGenTaskVO createTask(Long userId, String petId, String photoUrl);
+    ImageGenTaskVO createTask(Long userId, String petId, String photoUrl, String scene, String requestId);
 
     /**
-     * 查询任务（仅限本人任务）。
+     * 查询任务（仅限本人任务，且对应宠物仍可见；宠物已删除按任务不存在处理）。
      */
     ImageGenTaskVO getTask(Long userId, Long taskId);
 
@@ -47,7 +50,7 @@ public interface ImageGenTaskService {
      *
      * <p>按 traceId 路由：命中 photo_trace_id 走照片审核结论（通过→RUNNING 并触发生成），
      * 命中 result_trace_id 走结果图审核结论（通过→SUCCEEDED 且计入配额）。
-     * 幂等：重复推送或状态已迁移时跳过。
+     * 回调先于 trace_id 落库到达时暂存，绑定后补处理；幂等：重复推送或状态已迁移时跳过。
      *
      * @param traceId 微信审核 trace_id
      * @param pass    审核是否通过（suggest=pass）
@@ -55,7 +58,7 @@ public interface ImageGenTaskService {
     void handleMediaCheckResult(String traceId, boolean pass);
 
     /**
-     * 清理超时未到终态的任务（PENDING/RUNNING/REVIEWING 且创建时间早于 cutoff），置 FAILED。
+     * 清理超时未到终态的任务（PENDING/RUNNING/REVIEWING 且创建时间早于 cutoff），置 FAILED 并释放预占。
      *
      * @param maxAge 任务最大存活时长（如 24h）
      * @return 被清理的任务数

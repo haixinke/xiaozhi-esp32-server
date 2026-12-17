@@ -1583,6 +1583,9 @@
 | id | bigint(20) | NO |  | PK | 任务ID(雪花) |
 | user_id | bigint(20) | NO |  | IDX | 归属用户ID |
 | pet_id | varchar(64) | NO |  |  | 宠物ID |
+| scene | varchar(32) | NO | portrait |  | 生图场景: portrait-普通写真(存量默认), natural_lesson-自然课合影 |
+| request_id | varchar(64) | YES |  |  | 客户端幂等请求标识(同账号唯一, 可空) |
+| template_version | varchar(32) | YES |  |  | 生成模板版本快照(NULL=历史旧模板) |
 | photo_url | varchar(512) | NO |  |  | 用户照片OSS URL |
 | ip_image_url | varchar(512) | NO |  |  | IP参考图URL快照 |
 | caption | varchar(64) | NO |  |  | 抽中的预置文案快照 |
@@ -1602,6 +1605,7 @@
 - `idx_result_trace`（普通）: result_trace_id
 - `idx_status_create`（普通）: status,create_date
 - `idx_user_create`（普通）: user_id,create_date
+- `uk_image_task_user_request`（唯一）: user_id,request_id
 - `PRIMARY`（唯一）: id
 
 ### 65. ai_feedback - 用户反馈表

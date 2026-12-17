@@ -71,16 +71,19 @@ class ImageGenExecutorTest {
     private WechatMediaCheckService mediaCheckService;
 
     private ImageGenExecutor executor;
+    private ImageGenCallbackCache callbackCache;
 
     @BeforeEach
     void setUp() {
+        callbackCache = new ImageGenCallbackCache();
         SeedreamProperties seedreamProperties = new SeedreamProperties();
         seedreamProperties.setKey("test-key");
         seedreamProperties.setModel("doubao-seedream-test");
         seedreamProperties.setSize("2K");
 
         executor = new ImageGenExecutor(taskDao, wechatUserDao, petDao, photoCaptionService,
-                seedreamProperties, arkServiceProvider, restTemplate, ossService, mediaCheckService);
+                seedreamProperties, arkServiceProvider, restTemplate, ossService, mediaCheckService,
+                callbackCache);
 
         // lenient：非 RUNNING 态等用例不走到这些桩
         lenient().when(arkServiceProvider.getIfAvailable()).thenReturn(arkService);
@@ -202,6 +205,38 @@ class ImageGenExecutorTest {
         verify(taskDao, org.mockito.Mockito.atLeastOnce()).update(isNull(), captor.capture());
         assertThat(captor.getValue().getParamNameValuePairs())
                 .containsValue(ImageGenTaskStatus.FAILED.name());
+    }
+
+    @Test
+    @DisplayName("generate - 结果审核回调早于 trace_id 落库时，绑定后从缓存补处理")
+    void generate_earlyResultCallback_appliedAfterBind() {
+        ImageGenTaskEntity task = task(ImageGenTaskStatus.RUNNING.name());
+        when(taskDao.selectById(7L)).thenReturn(task);
+        ImagesResponse response = new ImagesResponse();
+        ImagesResponse.Image image = new ImagesResponse.Image();
+        image.setUrl(GENERATED_URL);
+        response.setData(List.of(image));
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
+        byte[] bytes = { 1, 2, 3 };
+        when(restTemplate.exchange(eq(URI.create(GENERATED_URL)), eq(HttpMethod.GET),
+                any(HttpEntity.class), eq(byte[].class))).thenReturn(ResponseEntity.ok(bytes));
+        WechatUserEntity wechatUser = new WechatUserEntity();
+        wechatUser.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+        when(mediaCheckService.mediaCheckAsync(eq(RESULT_OSS_URL), eq("openid-1"))).thenAnswer(inv -> {
+            callbackCache.remember("trace-result-early", true);
+            return "trace-result-early";
+        });
+        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+
+        executor.generate(7L);
+
+        ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
+        // 三次 update：文案落库 + 推进 REVIEWING + 早到回调补处理 SUCCEEDED
+        verify(taskDao, org.mockito.Mockito.times(3)).update(isNull(), captor.capture());
+        assertThat(captor.getAllValues().get(2).getParamNameValuePairs())
+                .containsValue(ImageGenTaskStatus.SUCCEEDED.name())
+                .containsValue(1);
     }
 
     private static ImageGenTaskEntity task(String status) {

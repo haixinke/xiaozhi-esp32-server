@@ -78,8 +78,10 @@ PENDING ──照片审核通过──► RUNNING ──生成完成──► RE
 
 - `modules/pet/`（宠物语义归属，不新建模块）：
   - `ImageGenController`：
-    - `POST /pet/image-gen/tasks` — 入参 `{photoUrl}`。校验：登录、宠物归属、当日配额（`counted=1` 且当日 < 3）、photoUrl 域名白名单（只接受本 bucket OSS URL）。落 task(PENDING)，调 `mediaCheckAsync(photoUrl)` 记 `photo_trace_id`，毫秒级返回 `{taskId, status}`。
-    - `GET /pet/image-gen/tasks/{taskId}` — 返回 `{taskId, status, resultUrl?, failReason?, caption?}`。
+    - `POST /pet/image-gen/tasks` — 入参 `{photoUrl, petId, scene?, requestId?}`。`scene` 缺省 `portrait`，未开放场景（含 `natural_lesson`）返回 `10234 IMAGE_GEN_SCENE_UNAVAILABLE`；`requestId` 为可选 UUID，同账号重复提交且宠物、场景、规范化照片地址一致时返回原任务（即使已满额、开关关闭或宠物刚破壳），输入不同返回 `10235 IMAGE_GEN_REQUEST_CONFLICT`。校验：登录、宠物归属与可见性（普通写真要求 `HATCHED`）、严格照片地址（本 bucket `ai-gen/{userId}/{32位hex}.{png|jpg|webp}`，拒绝跨用户、结果图回填、外部地址、穿越/query，非法 `10226`）、当日共享配额。短事务按账号行锁串行化复查幂等与额度并落 task(PENDING) 预占；事务外提交 `mediaCheckAsync(photoUrl)` 后绑定 `photo_trace_id`，提交失败置 FAILED 释放预占并返回 `10227`。返回 `{taskId, status, scene}`。
+    - `GET /pet/image-gen/tasks/{taskId}` — 校验任务所属账号及对应宠物仍可见（宠物已删除按 `10225` 处理），返回 `{taskId, scene, status, resultUrl?, failReason?, caption?}`；仅 `SUCCEEDED` 下结果图与文案，`FAILED` 下可展示失败原因。
+  - **配额口径**：`pet.image-gen.daily-limit`（默认 3），按账号与 Asia/Shanghai 创建日计算，跨场景、跨宠物共享。成功且 `counted=1` 的任务与三个处理中状态 `PENDING/RUNNING/REVIEWING` 各占一个名额；失败不占用，跨日完成仍归创建日，删除宠物不退已成功配额。`10224` 错误消息区分「今日生成次数已用完」与「有照片正在生成或审核中」。
+  - **审核时序（ADR 0004）**：先落 PENDING，取回 trace_id 后立即绑定；两阶段均支持回调早于 trace_id 落库（进程内短时缓存按 trace_id 暂存，绑定后补处理），重复/乱序/迟到回调由状态条件更新保证终态不可逆。
   - `ImageGenService` + `@Async("taskExecutor")` 执行器：
     1. 照片审核通过（回调置 RUNNING）后触发：按 `pet.prototype` 选 IP 参考图（锦鲤/玉兔 → 对应固定 URL），从文案池随机抽 caption。
     2. 拼 prompt：IP 形象一致性约束 + 用户照片作场景/氛围参考（明确"不保留真实人物面部"）+ 图内渲染 caption 文字。
@@ -92,13 +94,23 @@ PENDING ──照片审核通过──► RUNNING ──生成完成──► RE
 
 ```
 POST /pet/image-gen/tasks
-req:  { photoUrl: string }
-resp: { taskId: string, status: "PENDING" }
-err:  配额超限 / 宠物不存在 / photoUrl 非法
+req:  { photoUrl: string, petId: string, scene?: "portrait"|"natural_lesson", requestId?: uuid }
+resp: { taskId: string, scene: "portrait", status: "PENDING" }
+err:  10224 配额不足(消息区分处理中占满/今日耗尽) / 10225 任务不存在 / 10226 photoUrl 非法 /
+      10227 审核提交失败 / 10234 场景不可用 / 10235 幂等请求冲突
 
 GET /pet/image-gen/tasks/{taskId}
-resp: { taskId, status: PENDING|RUNNING|REVIEWING|SUCCEEDED|FAILED,
+resp: { taskId, scene, status: PENDING|RUNNING|REVIEWING|SUCCEEDED|FAILED,
         resultUrl?, failReason?, caption? }
+err:  10225 任务不存在或对应宠物已删除
+
+GET /pet/image-gen/gallery?petId&page&limit
+resp: { total, page, limit, list: [{ date, photos: [{ taskId, resultUrl, createTime }] }] }
+说明: 按本人单只宠物与日期分页，包含该宠物所有场景的 SUCCEEDED 任务；删除宠物不可查看。
+
+错误码: 10224 IMAGE_GEN_QUOTA_EXCEEDED / 10225 IMAGE_GEN_TASK_NOT_FOUND /
+        10226 IMAGE_GEN_PHOTO_URL_INVALID / 10227 IMAGE_GEN_CHECK_SUBMIT_FAILED /
+        10234 IMAGE_GEN_SCENE_UNAVAILABLE / 10235 IMAGE_GEN_REQUEST_CONFLICT
 ```
 
 ## 4. 小程序（egg-miniprogram）

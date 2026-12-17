@@ -1,6 +1,7 @@
 # docker-container 构建器独立于 Docker Desktop 的 registry-mirrors。
 [registry."docker.io"]
   mirrors = [
+    "public.ecr.aws/docker",
     "docker.1panel.live",
     "docker.m.daocloud.io",
     "docker.1ms.run",

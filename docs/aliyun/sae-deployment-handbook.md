@@ -85,19 +85,21 @@ pip install aliyun-sae-cli
 
 ## 4. 构建镜像并推送 ACR
 
-聊天服务沿用以下命令。没有设置 `ACR_PASSWORD` 时，在终端提示后输入密码，输入内容不回显。
+在仓库根目录选择本次需要发布的服务。下表的版本号仅为示例。没有设置 `ACR_PASSWORD` 时，按终端提示输入密码，输入内容不回显。
 
-```bash
-VERSION=egg-1.13 bash scripts/run-build-xiaozhi.sh
-```
+| 服务 | 发布命令 | ACR 依赖镜像内容 |
+| --- | --- | --- |
+| 聊天服务 | `VERSION=egg-1.13 bash scripts/run-build-xiaozhi.sh` | Python、系统库和 `requirements.txt` 依赖 |
+| 后端 | `VERSION=egg-1.13 bash scripts/run-build-manager.sh` | JRE、Spring Boot 加载器和 `pom.xml` 中的稳定运行依赖 |
+| 智控台 | `VERSION=egg-1.13 bash scripts/run-build-web.sh` | Nginx、fontconfig 和中文字体 |
 
-首次发布在同一 ACR 仓库生成 `xiaozhi-server:deps-<摘要>`，再推送业务版本。摘要取决于目标平台、Dockerfile 的依赖阶段和 `requirements.txt`。仅修改业务代码或版本号会复用已有依赖镜像。部署时选择业务版本，保留 `deps-` 前缀给构建脚本使用。
+首次发布在对应服务的 ACR 仓库生成 `deps-<摘要>` 标签，再推送业务版本。部署时选择业务版本，保留 `deps-` 前缀给构建脚本使用。脚本根据目标平台、Dockerfile 依赖阶段和表中的依赖文件或字体计算摘要。仅修改业务代码或版本号时复用已有依赖镜像。
 
-上游 Python 镜像和系统补丁更新不会自动改变摘要。需要刷新时，在发布命令前加 `REFRESH_DEPS=1`，这会重建并推送依赖标签，再发布指定的业务版本。
+后端与智控台使用 `sae-manager` 构建器，按构建机原生架构编译，默认发布 `linux/amd64`。Maven、npm 和 Webpack 缓存保存在构建器中。前端依赖变更时根据 `package-lock.json` 重新执行 `npm ci`，无需刷新 Nginx 镜像。切换构建机后首次编译仍需下载构建工具和依赖。
 
-聊天服务使用独立的 `sae-xiaozhi` 构建器。首次创建时优先读取 `~/.config/xiaozhi-server/buildkitd.toml`，没有配置时使用项目的 `buildkitd.toml`。个人加速地址只写入本机文件。已创建的构建器不会自动重载该文件。若需调整，确认没有正在进行的构建后，可执行 `docker buildx rm --keep-state sae-xiaozhi`，下次发布会使用保留的缓存重新创建构建器。
+上游运行镜像和系统补丁更新不会自动改变摘要。需要更新时，在对应发布命令前加 `REFRESH_DEPS=1`。这会重建并推送运行依赖标签，再发布指定业务版本。
 
-后端和管理前端的入口分别是 `scripts/run-build-manager.sh` 和 `scripts/run-build-web.sh`。
+聊天服务沿用 `sae-xiaozhi` 构建器。两个构建器首次创建时优先读取 `~/.config/xiaozhi-server/buildkitd.toml`，没有配置时使用项目的 `buildkitd.toml`。个人加速地址只写入本机文件。已创建的构建器不会自动重载该文件。若需调整，确认没有正在进行的构建后，执行 `docker buildx rm --keep-state <构建器名>`，下次发布时会使用保留的缓存重新创建构建器。
 
 ---
 

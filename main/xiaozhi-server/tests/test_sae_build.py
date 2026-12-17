@@ -40,11 +40,20 @@ esac
 def release(tmp_path):
     # 在临时仓库里修改依赖，确保测试不触碰工作区及真实 Docker 配置。
     (tmp_path / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts/run-build-xiaozhi.sh", tmp_path / "scripts")
+    for service in ("xiaozhi", "manager", "web"):
+        shutil.copy(ROOT / f"scripts/run-build-{service}.sh", tmp_path / "scripts")
     shutil.copytree(ROOT / SCRIPTS, tmp_path / SCRIPTS)
     (tmp_path / SERVICE).mkdir(parents=True)
     for name in ("Dockerfile", "requirements.txt"):
         shutil.copy(ROOT / SERVICE / name, tmp_path / SERVICE)
+    for service in ("manager-api", "manager-web"):
+        folder = tmp_path / "main" / service
+        folder.mkdir()
+        shutil.copy(ROOT / "main" / service / "Dockerfile", folder)
+    (tmp_path / "main/manager-api/pom.xml").write_text("<project/>")
+    fonts = tmp_path / "main/manager-web/public/generator/static/fonts"
+    fonts.mkdir(parents=True)
+    (fonts / "example.ttf").write_bytes(b"font")
     docker = tmp_path / "docker"
     docker.write_text(DOCKER)
     docker.chmod(0o700)
@@ -147,11 +156,54 @@ def test_default_builder_config(release):
     )
 
 
-def test_shared_builder_for_other_services(release):
-    # 共享脚本仍应为其他服务选择原构建器。
-    entry = SCRIPTS / "build-push-manager-web.sh"
-    calls, builds = release(entry=entry, ACR_USERNAME="test-user")
-    assert "buildx use sae-builder" in calls
-    assert len(builds) == 1 and "/manager-web:egg-1.13" in builds[0]
-    calls, _ = release(entry=entry, success=False)
+@pytest.mark.parametrize(
+    "script,service,dependency",
+    [
+        ("manager", "manager-api", "pom.xml"),
+        ("web", "manager-web", "public/generator/static/fonts/example.ttf"),
+    ],
+)
+def test_manager_releases(release, tmp_path, script, service, dependency):
+    # 从原始命令入口验证首次构建、后续复用、依赖变化和强制更新。
+    entry = f"scripts/run-build-{script}.sh"
+    folder = tmp_path / "main" / service
+    calls, cold = release("new", entry=entry)
+    assert not any("buildx use" in line for line in calls)
+    assert len(cold) == 2 and "--target dependencies" in cold[0]
+    base = cold[0].split("-t ")[1].split()[0]
+    assert f"/{service}:deps-" in base
+    assert f"RUNTIME_BASE={base}" in cold[1]
+    for build in cold:
+        assert "--builder sae-manager" in build
+        assert "--platform linux/amd64" in build
+        assert "--provenance=false" in build and "--push" in build
+        assert str(folder) in build
+
+    (folder / "src").mkdir()
+    (folder / "src/change").touch()
+    _, warm = release(entry=entry, VERSION="v2")
+    assert len(warm) == 1 and f"RUNTIME_BASE={base}" in warm[0]
+    assert f"/{service}:v2" in warm[0]
+    (folder / dependency).write_text("new dependency")
+    _, changed = release(entry=entry)
+    assert base not in changed[0]
+    _, forced = release(entry=entry, REFRESH_DEPS="1")
+    assert len(forced) == 2 and "--no-cache" in forced[0]
+    _, denied = release("denied", entry=entry, success=False)
+    assert not denied
+
+
+def test_api_build_secret(release, tmp_path):
+    cert = tmp_path / ".claude-code-router/app-data/certs/ca.pem"
+    cert.parent.mkdir(parents=True)
+    cert.touch()
+    _, builds = release("new", entry="scripts/run-build-manager.sh")
+    assert len(builds) == 2
+    assert all(f"--secret id=ccr-ca,src={cert}" in line for line in builds)
+    _, web = release(entry="scripts/run-build-web.sh")
+    assert "--secret" not in web[0]
+
+
+def test_missing_credentials(release):
+    calls, _ = release(entry=SCRIPTS / "build-push-manager-web.sh", success=False)
     assert not calls

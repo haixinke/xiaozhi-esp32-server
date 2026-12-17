@@ -1,39 +1,33 @@
-# 第一阶段：构建Vue前端
-FROM node:18-alpine AS builder
-
+# 采用与 CI 一致的 Node 版本，使用构建器本机架构编译静态文件。
+ARG RUNTIME_BASE=dependencies
+FROM --platform=$BUILDPLATFORM node:20-alpine AS builder
 WORKDIR /app
 
-# 先复制依赖描述文件，利用Docker缓存加速构建
-COPY package*.json .npmrc ./
+COPY package.json package-lock.json .npmrc ./
+RUN --mount=type=cache,id=manager-web-npm,target=/root/.npm \
+    npm ci --prefer-offline --no-audit --no-fund
 
-RUN npm install
+# Nginx 配置和测试变更不影响 Vue 编译。
+COPY .env .env.production babel.config.js vue.config.js jsconfig.json ./
+COPY src ./src
+COPY public ./public
+RUN --mount=type=cache,id=manager-web-webpack,target=/app/.webpack_cache,sharing=locked \
+    npm run build && mv dist/generator /generator
 
-# 复制源码并构建
-COPY . .
-
-RUN npm run build
-
-# 第二阶段：运行时镜像
-FROM nginx:1.27-alpine
-
-# nginx配置模板（启动时通过envsubst替换环境变量）
-COPY docker/nginx.conf.template /etc/nginx/nginx.conf.template
-
-# 启动脚本
-COPY docker/start.sh /start.sh
-RUN chmod +x /start.sh
-
-# 复制前端构建产物
-COPY --from=builder /app/dist /usr/share/nginx/html
-
-# 复制中文字体
+# 字体和系统依赖只在基础镜像变更时更新。
+FROM nginx:1.27-alpine AS dependencies
+RUN sed -i 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' /etc/apk/repositories \
+    && apk add --no-cache fontconfig
 COPY public/generator/static/fonts/*.ttf /usr/share/fonts/
+RUN fc-cache -f
 
-# 更新字体缓存
-RUN apk add --no-cache fontconfig && \
-    fc-cache -f -v && \
-    rm -rf /var/cache/apk/*
+FROM ${RUNTIME_BASE} AS runner
+COPY --link docker/nginx.conf.template /etc/nginx/nginx.conf.template
+COPY --link --chmod=755 docker/start.sh /start.sh
+
+# 生成器资源单独分层，保留 Vue 输出的压缩文件。
+COPY --link --from=builder /generator/ /usr/share/nginx/html/generator/
+COPY --link --from=builder /app/dist/ /usr/share/nginx/html/
 
 EXPOSE 80
-
 CMD ["/start.sh"]

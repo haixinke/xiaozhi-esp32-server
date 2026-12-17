@@ -107,9 +107,6 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** 孵化基础时长 24 小时，与 PetAdoptionModule.HATCH_DURATION_MS 保持一致 */
-    private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
-
     private static final String HATCH_STATUS_EGG = "EGG";
     private static final String HATCH_STATUS_HATCHED = "HATCHED";
     private static final String PROTOTYPE_KOI = "锦鲤";
@@ -582,9 +579,8 @@ public class PetServiceImpl extends BaseServiceImpl<PetDao, PetEntity> implement
 
         Date now = new Date();
         if (pet.getExpectedHatchTime() == null) {
-            // 兜底：无动作且未设基线的蛋，按 createDate+24h 推算到点时间
-            long baseTs = pet.getCreateDate() != null ? pet.getCreateDate().getTime() : now.getTime();
-            pet.setExpectedHatchTime(new Date(baseTs + HATCH_DURATION_MS));
+            Date start = pet.getHatchStartTime() != null ? pet.getHatchStartTime() : pet.getCreateDate();
+            pet.setExpectedHatchTime(HatchSchedule.deadline(start != null ? start : now, pet.getAcceleratedMinutes()));
         }
         if (now.before(pet.getExpectedHatchTime())) {
             throw new RenException(ErrorCode.PET_HATCH_TIME_NOT_REACHED);

@@ -34,9 +34,6 @@ import java.util.Set;
 public class HatchActionServiceImpl implements HatchActionService {
 
     private static final String HATCH_STATUS_EGG = "EGG";
-    /** 孵化基础时长 24 小时，与 PetAdoptionModule.HATCH_DURATION_MS 保持一致 */
-    private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
-    private static final long ONE_MINUTE_MS = 60L * 1000;
 
     /** 昵称违禁词：仅做轻量过滤，非完整合规方案。 */
     private static final Set<String> NICKNAME_FORBIDDEN = Set.of("违法", "诈骗", "赌博");
@@ -53,7 +50,7 @@ public class HatchActionServiceImpl implements HatchActionService {
             throw new RenException(ErrorCode.USER_NOT_LOGIN);
         }
 
-        PetEntity pet = petDao.selectById(petId);
+        PetEntity pet = petDao.selectByIdForUpdate(petId);
         // 统一语义「已删除=不存在」
         if (pet == null || pet.isDeleted()) {
             throw new RenException(ErrorCode.PET_NOT_FOUND);
@@ -82,21 +79,19 @@ public class HatchActionServiceImpl implements HatchActionService {
 
         int added = 0;
         if (!alreadyDone) {
-            int minutes = type.minutes();
-
             // NICKNAME 昵称校验先行(违规即抛，避免后续无谓重算)
             if (type == HatchActionType.NICKNAME) {
                 pet.setNickname(extractValidNickname(dto.getPayload()));
             }
 
-            // Model X: adopt 已设 hatchStartTime/expectedHatchTime。动作不再写起点，
-            // 只累加 acceleratedMinutes 并重算 expectedHatchTime = hatchStartTime + 24h - acc(clamp >= hatchStartTime)
-            int acc = (pet.getAcceleratedMinutes() == null ? 0 : pet.getAcceleratedMinutes()) + minutes;
-            pet.setAcceleratedMinutes(acc);
-            long startTs = pet.getHatchStartTime().getTime();
-            long base = startTs + HATCH_DURATION_MS - acc * ONE_MINUTE_MS;
-            pet.setExpectedHatchTime(new Date(Math.max(base, startTs)));
-
+            // 同一只蛋的动作与破壳共用行锁。一次性任务独立于每日名额。
+            long dailyCount = type.oneTime() ? 0 : hatchActionDao.selectCount(
+                    new QueryWrapper<HatchActionEntity>().eq("pet_id", petId)
+                            .eq("action_date", today).in("action_type", HatchSchedule.DAILY_ACTIONS));
+            int previous = pet.getAcceleratedMinutes() == null ? 0 : pet.getAcceleratedMinutes();
+            added = HatchSchedule.award(type, dailyCount, previous);
+            pet.setAcceleratedMinutes(previous + added);
+            pet.setExpectedHatchTime(HatchSchedule.deadline(pet.getHatchStartTime(), previous + added));
             pet.setUpdater(userId);
             petDao.updateById(pet);
 
@@ -105,11 +100,9 @@ public class HatchActionServiceImpl implements HatchActionService {
             act.setActionType(type.name());
             act.setPayload(serializePayload(dto.getPayload()));
             act.setActionDate(today);
-            act.setAcceleratedMinutes(minutes);
+            act.setAcceleratedMinutes(added);
             act.setCreator(userId);
             hatchActionDao.insert(act);
-
-            added = minutes;
         } else if (type == HatchActionType.DOODLE) {
             // 重复涂鸦：孵化加速仍只生效一次(360 分钟不重复累加)，但把已有记录的 payload
             // 更新为最新 artUrl，保证云端/首页展示的蛋壳合成图是用户最近一次的涂鸦成果。

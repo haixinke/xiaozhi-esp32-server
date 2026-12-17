@@ -11,9 +11,9 @@ import java.util.Optional;
 public enum HatchActionType {
 
     NICKNAME(720, true),
-    CUDDLE(120, false),
-    WISH(120, false),
-    LESSON(120, false),
+    CUDDLE(420, false),
+    WISH(420, false),
+    LESSON(420, false),
     DOODLE(360, true);
 
     private final int minutes;

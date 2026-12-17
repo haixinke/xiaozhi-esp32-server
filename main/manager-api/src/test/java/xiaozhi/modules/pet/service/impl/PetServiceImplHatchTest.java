@@ -250,6 +250,21 @@ class PetServiceImplHatchTest {
     }
 
     @Test
+    void missingDeadlineUsesFiveDaysFromAdoptionMinusAcceleration() {
+        PetEntity pet = eggPetReady();
+        Date start = new Date(System.currentTimeMillis() - 48L * 3600_000);
+        pet.setHatchStartTime(start);
+        pet.setExpectedHatchTime(null);
+        pet.setAcceleratedMinutes(3600);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
+
+        assertThatThrownBy(() -> petService.hatch(USER_ID, PET_ID))
+                .isInstanceOfSatisfying(RenException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.PET_HATCH_TIME_NOT_REACHED));
+        assertThat(pet.getExpectedHatchTime().getTime() - start.getTime()).isEqualTo(60L * 3600_000);
+    }
+
+    @Test
     @DisplayName("未到破壳时间 - 抛 PET_HATCH_TIME_NOT_REACHED, 不建agent不建设备")
     void hatch_timeNotReached_throws() {
         PetEntity pet = eggPetReady();

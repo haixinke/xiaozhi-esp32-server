@@ -278,7 +278,7 @@ class PetReunionRedeemIntegrationTest extends MySqlContainerSupport {
         assertThat(pet.getSource()).isEqualTo("FREE");
         assertThat(pet.getHatchStartTime()).isNotNull();
         assertThat(pet.getExpectedHatchTime().getTime() - pet.getHatchStartTime().getTime())
-                .isEqualTo(24L * 60 * 60 * 1000);
+                .isEqualTo(120L * 60 * 60 * 1000);
         assertThat(pet.getEggAssetKey()).isEqualTo("egg-6");
         assertThat(pet.getEncounter()).isNotNull();
         assertThat(pet.getEncounter().getEggIndex()).isEqualTo(6);
@@ -759,7 +759,7 @@ class PetReunionRedeemIntegrationTest extends MySqlContainerSupport {
         assertThat(afterFirst.getAcceleratedMinutes()).isEqualTo(720);
         assertThat(afterFirst.getHatchStartTime().getTime()).isEqualTo(hatchStart.getTime());
         assertThat(afterFirst.getExpectedHatchTime().getTime())
-                .isEqualTo(hatchStart.getTime() + 24L * 60 * 60 * 1000 - 720L * 60 * 1000);
+                .isEqualTo(hatchStart.getTime() + 120L * 60 * 60 * 1000 - 720L * 60 * 1000);
         assertThat(afterFirst.getNickname()).isEqualTo("小锦");
 
         HatchActionResultVO second = hatchActionService.recordHatchAction(userId, newPetId,

@@ -39,7 +39,7 @@ wx.login → /wechat/login(token,userId)
 | `nickname` | 昵称（≤10字符+敏感词） | hatch-action(NICKNAME) / PUT /pet/update |
 | `hatch_status` | EGG / HATCHED | adopt=EGG, hatch=HATCHED |
 | `hatch_start_time` | **Model X 基线=adopt 时刻** | adopt |
-| `expected_hatch_time` | 预计破壳时间（adopt+7d 起算，动作下推） | adopt + hatch-action |
+| `expected_hatch_time` | 预计破壳时间（adopt+5d 起算，动作下推） | adopt + hatch-action |
 | `hatched_at` | 实际破壳时间（=生日） | hatch |
 | `accelerated_minutes` | 累计已加速分钟 | hatch-action |
 | `bazi`/`wuxing`/`zodiac` | 命理（破壳时刻算） | hatch |
@@ -88,17 +88,14 @@ CREATE TABLE `ai_pet_hatch_action` (
 
 > 编号注：`COMPANION_NOT_FOUND=10210` 已占用，故 hatch 相关码用 10209/10214，10215 取消，10213 留给后续「未破壳禁入聊天」。
 
-## 3. Model X 时间模型（重要，偏离 PRD §5.3）
+## 3. 孵化时间与加速规则
 
-PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认的**草案模型（任务减时）**落地：
-
-- **adopt 设基线**：`hatchStartTime = now`、`expectedHatchTime = now + 7d`（7d = 10080 分）。
-- **hatch-action 只减时**：`acceleratedMinutes += 动作分钟`；重算 `expectedHatchTime = hatchStartTime + 7d − acceleratedMinutes`，clamp `≥ hatchStartTime`（不会早于倒计时起点）。**动作永远让破壳更早，绝不推迟。**
-- **hatch 前置**：`hatchStatus == EGG` 且 `now >= expectedHatchTime`。无动作蛋到 `adopt + 7d` 即可破；有动作蛋更早破。
-- **日界**：`action_date = LocalDate.now(ZoneId.of("Asia/Shanghai"))`，与 `PetBirthCalculator` 时区一致。
-- **进度派生**：后端不存 `progress%`，前端由 `acceleratedMinutes / 10080` 派生进度条。
-
-> 历史教训：曾一度用「首个动作起算」（`hatchStartTime` 在首个 hatch-action 才写）。这会导致「用户晾 6 天才做首个动作 → 破壳日从 day7 推到 day13」，做动作反而更晚破壳。Model X 把基线移到 adopt 时刻修复了该问题。**改这块前务必保持 adopt 设基线、hatch-action 只减时。**
+- 所有渠道建蛋时即开始计时，`hatchStartTime` 为领养时刻。无任务时 120 小时后可以破壳。
+- 每只蛋首次起昵称和涂鸦分别加速 12 小时和 6 小时，不占每日名额。贴贴、许愿、蛋前教育按北京时间自然日刷新，每日先完成的两种各加速 7 小时，第三种仍记录完成。
+- 每只蛋累计最多加速 60 小时。每次只发剩余额度内的奖励，`expectedHatchTime = hatchStartTime + 120 小时 − acceleratedMinutes 分钟`。完成两项一次性任务及三天共六项日常任务，最早在领养 60 小时后破壳。
+- 加速与破壳在同一宠物行上串行执行。仅当 `hatchStatus == EGG` 且 `now >= expectedHatchTime` 时可申请破壳。
+- 前端按自然经过时间与实际加速之和占 120 小时的比例展示进度，未到期最高显示 99%。
+- 迁移 `202612171003.sql` 按提交顺序重算未删除、未破壳的蛋的动作奖励和预计破壳时间，保留原孵化起点。
 
 ## 4. 端点契约（均已落地）
 
@@ -120,12 +117,12 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 | type | 加速 | 幂等 | payload |
 |---|---|---|---|
 | `NICKNAME` | 720 分（12h） | 一次性 | `{ nickname }`（≤10字符+敏感词） |
-| `CUDDLE` | 120 分（2h） | 每日 | `{ }` |
-| `WISH` | 120 分（2h） | 每日 | `{ value }` |
-| `LESSON` | 120 分（2h） | 每日 | `{ value }` |
-| `DOODLE` | 720 分（12h） | 一次性 | `{ color, colorName, pattern }`（不做 AI 生图） |
+| `CUDDLE` | 420 分（7h） | 每日 | `{ }` |
+| `WISH` | 420 分（7h） | 每日 | `{ value }` |
+| `LESSON` | 420 分（7h） | 每日 | `{ value }` |
+| `DOODLE` | 360 分（6h） | 一次性 | `{ color, colorName, pattern }`（不做 AI 生图） |
 
-> 各动作减时分钟数以 `HatchActionType` 枚举现行值为准（每日动作现为 120 分/2h）。
+> `HatchActionType` 定义各项奖励，`HatchSchedule` 统一计算上限和预计破壳时间。首次完成时 `alreadyDone=false`，`addedMinutes` 为实际奖励，可能小于表中数值或为 0。
 
 - 出参 `HatchActionResultVO { addedMinutes, alreadyDone, readyToHatch, pet: PetVO }`。当日已完成/一次性已完成 → `alreadyDone=true, addedMinutes=0`，不重复减时。
 - 已破壳 → `PET_ALREADY_HATCHED`(10209)。

@@ -7,7 +7,7 @@ import lombok.Data;
 @Schema(description = "孵化修炼动作结果")
 public class HatchActionResultVO {
 
-    @Schema(description = "本次新增的加速分钟数(已做过则为0)")
+    @Schema(description = "本次实际加速分钟数，重复或达到上限时为 0")
     private Integer addedMinutes;
 
     @Schema(description = "是否今日已做过该动作(幂等命中)")

@@ -18,8 +18,6 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class PetAdoptionModule {
-    /** 孵化基础时长 24 小时：领养即设 hatchStartTime/expectedHatchTime，动作只做加速 */
-    private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
     private final PetDao petDao;
     private final PdcEggNoSequenceDao eggNoSequenceDao;
 
@@ -154,7 +152,7 @@ public class PetAdoptionModule {
         pet.setEggNo(eggNo);
         pet.setHatchStatus("EGG");
         pet.setHatchStartTime(now);
-        pet.setExpectedHatchTime(new Date(now.getTime() + HATCH_DURATION_MS));
+        pet.setExpectedHatchTime(HatchSchedule.deadline(now, 0));
         pet.setAcceleratedMinutes(0);
         pet.setCreator(userId);
         try {

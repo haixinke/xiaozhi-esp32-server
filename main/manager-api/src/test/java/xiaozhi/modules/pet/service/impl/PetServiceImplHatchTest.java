@@ -90,7 +90,7 @@ class PetServiceImplHatchTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, null, null,
-                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
+                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)), null);
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
         when(petSceneProperties.randomSceneUrl(anyString())).thenReturn("https://oss.eggbabe.com/default-scenes/fish/scenes-fish-0.jpg");
         // LLM 不可用 → deriveMbti 走兜底(INFP)，不调 LLM

@@ -52,6 +52,29 @@ public class PhotoCaptionServiceImpl implements PhotoCaptionService {
                     "慢生活万岁，兔兔不着急",
                     "温柔有光，自带治愈buff"));
 
+    /** 自然课合影独立短句池：与普通写真文案隔离，审核过的风景/季节/陪伴主题短句，均不超过 15 码点 */
+    private static final List<String> NATURAL_LESSON_POOL = List.of(
+            "壳里看花开",
+            "风轻轻，我也在",
+            "蛋壳装得下整个春天",
+            "今天的云很软",
+            "一起看落日",
+            "壳里也晒到太阳了",
+            "树影摇啊摇",
+            "雨声是首歌",
+            "我在壳里听海",
+            "草尖上的小露珠",
+            "把风景记在壳上",
+            "慢慢走，慢慢看",
+            "秋天落在肩上",
+            "第一场雪你好",
+            "路边的小野花",
+            "风从山谷来",
+            "和星星说晚安",
+            "窗外有只小鸟",
+            "陪你看看世界",
+            "壳里装着晴天");
+
     /** 未知原型兜底用玉兔（与 IP 参考图未知原型策略一致） */
     private static final String PROTOTYPE_DEFAULT = PROTOTYPE_RABBIT;
 
@@ -119,6 +142,13 @@ public class PhotoCaptionServiceImpl implements PhotoCaptionService {
     private static boolean isValid(String caption) {
         return StringUtils.isNotBlank(caption)
                 && caption.codePointCount(0, caption.length()) <= MAX_CAPTION_CODEPOINTS;
+    }
+
+    @Override
+    public String drawNaturalLessonCaption(long seed) {
+        // 静态短句池按任务标识稳定选取：不走 LLM，同一任务重试时短句保持一致
+        int index = (int) Math.floorMod(seed, NATURAL_LESSON_POOL.size());
+        return NATURAL_LESSON_POOL.get(index);
     }
 
     private static String drawFromPool(String prototype) {

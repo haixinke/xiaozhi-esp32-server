@@ -55,7 +55,7 @@ public class PetEntity {
     @Schema(description = "孵化状态: EGG-孵化中, HATCHED-已破壳")
     private String hatchStatus;
 
-    @Schema(description = "孵化开始时间(完成首个修炼任务时刻,7天倒计时起点)")
+    @Schema(description = "孵化开始时间（领养时刻）")
     private Date hatchStartTime;
 
     @Schema(description = "预计破壳时间")

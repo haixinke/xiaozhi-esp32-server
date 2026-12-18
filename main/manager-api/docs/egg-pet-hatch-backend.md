@@ -39,7 +39,7 @@ wx.login → /wechat/login(token,userId)
 | `nickname` | 昵称（≤10字符+敏感词） | hatch-action(NICKNAME) / PUT /pet/update |
 | `hatch_status` | EGG / HATCHED | adopt=EGG, hatch=HATCHED |
 | `hatch_start_time` | **Model X 基线=adopt 时刻** | adopt |
-| `expected_hatch_time` | 预计破壳时间（adopt+7d 起算，动作下推） | adopt + hatch-action |
+| `expected_hatch_time` | 预计破壳时间（adopt+5d 起算，动作下推） | adopt + hatch-action |
 | `hatched_at` | 实际破壳时间（=生日） | hatch |
 | `accelerated_minutes` | 累计已加速分钟 | hatch-action |
 | `bazi`/`wuxing`/`zodiac` | 命理（破壳时刻算） | hatch |
@@ -88,24 +88,27 @@ CREATE TABLE `ai_pet_hatch_action` (
 
 > 编号注：`COMPANION_NOT_FOUND=10210` 已占用，故 hatch 相关码用 10209/10214，10215 取消，10213 留给后续「未破壳禁入聊天」。
 
-## 3. Model X 时间模型（重要，偏离 PRD §5.3）
+## 3. 孵化时间与加速规则
 
-PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认的**草案模型（任务减时）**落地：
-
-- **adopt 设基线**：`hatchStartTime = now`、`expectedHatchTime = now + 7d`（7d = 10080 分）。
-- **hatch-action 只减时**：`acceleratedMinutes += 动作分钟`；重算 `expectedHatchTime = hatchStartTime + 7d − acceleratedMinutes`，clamp `≥ hatchStartTime`（不会早于倒计时起点）。**动作永远让破壳更早，绝不推迟。**
-- **hatch 前置**：`hatchStatus == EGG` 且 `now >= expectedHatchTime`。无动作蛋到 `adopt + 7d` 即可破；有动作蛋更早破。
-- **日界**：`action_date = LocalDate.now(ZoneId.of("Asia/Shanghai"))`，与 `PetBirthCalculator` 时区一致。
-- **进度派生**：后端不存 `progress%`，前端由 `acceleratedMinutes / 10080` 派生进度条。
-
-> 历史教训：曾一度用「首个动作起算」（`hatchStartTime` 在首个 hatch-action 才写）。这会导致「用户晾 6 天才做首个动作 → 破壳日从 day7 推到 day13」，做动作反而更晚破壳。Model X 把基线移到 adopt 时刻修复了该问题。**改这块前务必保持 adopt 设基线、hatch-action 只减时。**
+- 所有渠道建蛋时即开始计时，`hatchStartTime` 为领养时刻。无任务时 120 小时后可以破壳。
+- 每只蛋首次起昵称和涂鸦分别加速 12 小时和 6 小时，不占每日名额。贴贴、许愿、蛋前教育按北京时间自然日刷新，每日先完成的两种各加速 7 小时，第三种仍记录完成。
+- 每只蛋累计最多加速 60 小时。每次只发剩余额度内的奖励，`expectedHatchTime = hatchStartTime + 120 小时 − acceleratedMinutes 分钟`。完成两项一次性任务及三天共六项日常任务，最早在领养 60 小时后破壳。
+- 加速与破壳在同一宠物行上串行执行。仅当 `hatchStatus == EGG` 且 `now >= expectedHatchTime` 时可申请破壳。
+- 前端按自然经过时间与实际加速之和占 120 小时的比例展示进度，未到期最高显示 99%。
+- 迁移 `202612171003.sql` 按提交顺序重算未删除、未破壳的蛋的动作奖励和预计破壳时间，保留原孵化起点。
 
 ## 4. 端点契约（均已落地）
 
 ### 4.1 `POST /pet/adopt`（鉴权 normal）
-- 入参 `PetAdoptDTO { inviteCode @NotBlank }`
-- 行为：先检查邀请码渠道名额（账号未通过邀请码领养过宠物，唯一索引并发兜底）→ prototype 后端随机（锦鲤/玉兔，与 inviteCode 解耦）→ 建 `ai_pet`（EGG、`device_id=null`、设 Model X 基线、不生成档案）→ `InviteService.consume(inviteCode, userId)`（幂等；无效码抛异常 → 外层事务回滚 insert，不产生孤儿蛋）
-- 出参 `PetVO`（前端 stage=waiting）
+
+- 入参 `PetAdoptDTO`：请求体允许为空（空请求体、空对象均可），`inviteCode` 仅为兼容旧客户端保留，服务端忽略不核销。地图版免费领取可选同时提供 `eggIndex`（0–6 整数，0 有效）与 `encounter`（白名单 `gift`/`trait`/`beats`）。
+- `encounter` 白名单：`gift` 必填（`music`/`crayon`/`shell`/`blanket`）、`trait` 必填（活泼/慢热/好奇/温柔）、`beats` 缺省空数组，最多 8 个整数毫秒、非空时从 0 开始严格递增且末值 ≤ 6000。`eggIndex` 与 `encounter` 须同时提供或同时省略；只传其一、越界编号或非法枚举/节拍抛 `PET_ENCOUNTER_INVALID`（10233），不建宠物也不写残缺记录。
+- 行为：先校验相遇参数（如有）→ 按账号领养名额规则（已有任意未删除宠物则 `PET_ALREADY_EXISTS`）→ prototype 后端随机（锦鲤/玉兔，**选蛋外观不参与原型分配**）→ 建 `ai_pet`（EGG、`device_id=null`、设 Model X 基线、不生成档案、`source=FREE`）→ 若提交了相遇字段，同事务写入 `ai_pet_encounter`（`egg_index`、`egg_asset_key=egg-{index}`、`gift_type`、`trait`、`beats` JSON、服务端 `met_at`、`collected=1`）。旧版空请求不产生相遇记录。
+- 出参 `PetVO`（前端 stage=waiting），含 `eggAssetKey` 与可空 `encounter`（无相遇记录为 `null`）。
+- 相遇回读：`GET /pet/list`、`GET /pet/{id}` 及返回宠物的写接口（adopt/hatch/hatch-action/update/scene/重逢 redeem 等）都会补充 `eggAssetKey` 与 `encounter`，按本人归属批量读取（避免 N+1）。`encounter` 字段：`eggIndex`、`gift`、`trait`、`beats`、`metAt`、`collected`、`nickname`（首次成功的 `NICKNAME` 动作载荷，缺失为空串，后续改名不影响）、`cardNo`（仅重逢核销新宠回填该次核销的 `keeper_no`，普通免费领取/NFC/无核销记录为 null）。无记录的存量宠物不返回虚构 `encounter`。
+- 自然课合影能力：`PetVO.naturalLessonEnabled` 由 `NaturalLessonPolicy` 与 `pet.image-gen.natural-lesson-enabled`（默认 false，`PET_IMAGE_GEN_NATURAL_LESSON_ENABLED` 覆盖）决定，同时要求本人未删除、`hatchStatus=EGG`、来源 `FREE`/`NFC` 且 `eggAssetKey` 可解析到受控蛋图素材；列表与详情批量在内存判断，缺失素材或开关关闭为 false，旧后端缺字段时小程序默认隐藏入口。课程完成（`LESSON`，课程值「自然课」）不受该字段影响。
+- 蛋图解析：`PetEggAssetResolver` 读取 `pet.egg-assets`（`egg-0`..`egg-6` 映射到受控、可供模型读取的版本化 URL，默认 `https://oss.eggbabe.com/egg-assets/v1/egg-N.png`，可由配置覆盖）。免费领取/重逢按相遇记录的 `eggIndex` 解析；NFC 蛋及其他无相遇记录宠物按原型默认蛋图（锦鲤 `egg-0`、玉兔 `egg-1`）。配置缺失或对应 URL 为空时 `eggAssetKey` 为空，依赖蛋图的能力（如自然课合影）需据此关闭。
+
 
 ### 4.2 `POST /pet/{id}/hatch-action`（鉴权 normal）
 - 入参 `HatchActionDTO { type @NotBlank, payload: Map<String,Object> }`
@@ -114,12 +117,12 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 | type | 加速 | 幂等 | payload |
 |---|---|---|---|
 | `NICKNAME` | 720 分（12h） | 一次性 | `{ nickname }`（≤10字符+敏感词） |
-| `CUDDLE` | 120 分（2h） | 每日 | `{ }` |
-| `WISH` | 120 分（2h） | 每日 | `{ value }` |
-| `LESSON` | 120 分（2h） | 每日 | `{ value }` |
-| `DOODLE` | 720 分（12h） | 一次性 | `{ color, colorName, pattern }`（不做 AI 生图） |
+| `CUDDLE` | 420 分（7h） | 每日 | `{ }` |
+| `WISH` | 420 分（7h） | 每日 | `{ value }` |
+| `LESSON` | 420 分（7h） | 每日 | `{ value }` |
+| `DOODLE` | 360 分（6h） | 一次性 | `{ color, colorName, pattern }`（不做 AI 生图） |
 
-> 各动作减时分钟数以 `HatchActionType` 枚举现行值为准（每日动作现为 120 分/2h）。
+> `HatchActionType` 定义各项奖励，`HatchSchedule` 统一计算上限和预计破壳时间。首次完成时 `alreadyDone=false`，`addedMinutes` 为实际奖励，可能小于表中数值或为 0。
 
 - 出参 `HatchActionResultVO { addedMinutes, alreadyDone, readyToHatch, pet: PetVO }`。当日已完成/一次性已完成 → `alreadyDone=true, addedMinutes=0`，不重复减时。
 - 已破壳 → `PET_ALREADY_HATCHED`(10209)。
@@ -147,6 +150,21 @@ PRD §5.3 是「双轨孵化（进度不减时）」；本实现按产品确认�
 - `GET /pet/list`：当前用户所有蛋（按 create_date desc）。
 - `PUT /pet/update`：改昵称（无奖励，奖励只在 hatch-action NICKNAME 首次）。
 - `POST /pet/birth` / `GET /pet/detail/{deviceId}`：旧「创建即出生」演示逻辑，待标 `@Deprecated` 迁移。
+
+### 4.7 免费宠物重逢 `GET /pet/reunion` 与 `POST /pet/reunion/redeem`（鉴权 normal）
+
+- 开关与截止时间：`pet.reunion.enabled`（默认 `false`，环境变量 `PET_REUNION_ENABLED`）控制新资格与新核销；`pet.reunion.cutoff-time` 必须为带时区的 ISO-8601 时间点（环境变量 `PET_REUNION_CUTOFF_TIME`），原宠物 `create_date` 严格早于该时间才符合资格；缺失或非法时拒绝签发/核销并在日志告警。已核销查询与重放不受开关关闭影响。
+- 资格对象：当前账号恰好一只未删除、`source=FREE`、`hatchStatus=HATCHED` 的宠物，且账号从未核销（`ai_pet_reunion` 按账号唯一）。多宠、NFC、DEVICE_BIRTH、未破壳、截止时间等于或晚于、缺失创建时间均不发资格。
+- 手机号门槛：`WechatPhoneInterceptor` 不放行 `/pet/reunion` 与 `/pet/reunion/redeem`，已有未绑定且已破壳宠物的受限账号收到 `10228`，不得利用重逢清除门槛。
+- `GET /pet/reunion`（精确路由，避开 `GET /pet/{id}`）：只读，不刷新心情、不调用 LLM、不写库。可参与时 `data.offer={offerId, kind:"virtual", petId, cardNo:null}`；已核销时 `offer=null`，返回永久字符串 `cardNo`，`newPetId` 仅在新宠物仍可见时返回；无资格且未核销时 `offer`、`cardNo` 均 null。
+- `POST /pet/reunion/redeem`：入参 `{ offerId, index, encounter }`，仅这些字段参与核销（`PetReunionRedeemDTO` 忽略未知字段，不接受客户端指定原型、替换目标或来源）。`index` 为 0–6 的整数（0 有效），`encounter` 白名单与 `POST /pet/adopt` 相同，非法返回 `10233 PET_ENCOUNTER_INVALID`。
+- 核销行为（单事务）：沿用领养用户行锁（`PetDao.lockAdoptionUser`）→ 锁后当前读查询 `ai_pet_reunion`（`FOR UPDATE`）→ 命中已核销先做重放判断 → 首次才复验开关/截止时间/唯一活跃 FREE 已破壳宠物及资格绑定的原宠物 → `PetAdoptionModule.replaceForFreeReunion` 只逻辑删除该原宠物并复用免费建蛋逻辑（`source=FREE`、`egg_no=null`、原型随机、新 `petId` 与旧不同）→ 同事务写入 `ai_pet_encounter` 与 `ai_pet_reunion`（插入取自增 id，回填 `keeper_no` 后统一提交）。不调用 NFC 领取、取号或资产更新。
+- 证号规则：`keeper_no` 由 `ai_pet_reunion.id` 派生，最少六位十进制字符串（左补零、不截断、不回收，事务回滚允许间隙），唯一约束 `uk_ai_pet_reunion_keeper_no`。证号归账号永久可读，与 NFC 蛋宝宝编号独立。
+- 请求指纹：`offerId`、规范化后的选蛋编号与白名单 `encounter` 字段（`beats` 顺序有意义）拼成稳定内容后取 SHA-256 摘要，存入 `request_fingerprint`。
+- 重放与错误：同账号、同资格、同指纹重放返回同一 `cardNo` 与新宠物当前快照（不再次建蛋，已破壳返回当前 `HATCHED` 状态）；同资格不同载荷返回 `10231 REUNION_CONFLICT`；已核销但新宠物已删除/被替换返回 `10232 REUNION_PET_UNAVAILABLE`（不泄露旧宠物）；资格无效、来源不符、已换宠、开关关闭或截止时间非法返回 `10230 REUNION_OFFER_INVALID`，不得自动转普通领取；未登录返回登录错误。
+- 出参 `PetReunionRedeemVO { cardNo, pet: PetVO }`：新蛋 `hatchStatus=EGG`、`acceleratedMinutes=0`、`eggNo=null`、`source=FREE`、`eggAssetKey`/`encounter` 按 01 回读（`eggAssetKey=egg-{index}`、`collected=true`、`metAt` 为服务端时间、`nickname` 为空、`cardNo` 为该证号）。
+- 与 NFC/普通领取/删除并发：共用同一用户锁串行化。NFC 先成功则旧重逢资格随原宠物删除而失效（`10230`）；重逢先成功则后续 NFC 按 ADR 0007 替换新免费蛋并保留 `ai_pet_reunion` 核销记录与证号。
+- 说明：旧宠物逻辑删除后，旧宠物 `petId` 的详情/改名/破壳/孵化动作/删除按不存在处理；旧设备 OTA、已签发凭据与会话失效隔离不在本期范围。
 
 ## 5. 关键实现细节
 
@@ -202,7 +220,16 @@ PRD §8 要求「已绑定蛋每天最多一句状态文案，按需生成、当
 | `db/changelog/202607101030.sql` | ai_pet 孵化字段（hatch_status/start/expected/hatched_at/accelerated_minutes/avatar/prototype/gender/blood_type/personality_brief/today_mood_*） |
 | `db/changelog/202607101500.sql` | ai_pet.device_id 放宽为可空 |
 | `db/changelog/202607101600.sql` | ai_pet_hatch_action 建表 |
-| `pet/dto/PetAdoptDTO.java` | adopt 入参（inviteCode） |
+| `db/changelog/202612171000.sql` | ai_pet_encounter 相遇记录表（每只宠物唯一） |
+| `db/changelog/202612171001.sql` | ai_pet_reunion 重逢核销记录表（账号/资格/证号唯一） |
+| `pet/dto/PetAdoptDTO.java` | adopt 入参（可选 eggIndex + encounter，旧 inviteCode 兼容忽略） |
+| `pet/dto/PetEncounterDTO.java` | 相遇请求白名单字段（gift/trait/beats） |
+| `pet/entity/PetEncounterEntity.java` + `dao/PetEncounterDao.java` | 相遇记录实体/Mapper |
+| `pet/vo/PetEncounterVO.java` | 相遇回读 VO（含首次昵称与重逢 cardNo） |
+| `pet/dto/PetReunionRedeemDTO.java` / `vo/PetReunionRedeemVO.java` | 重逢核销入参（offerId/index/encounter）与出参（cardNo/pet） |
+| `pet/service/PetReunionService.java` + `impl/PetReunionServiceImpl.java` | 重逢资格判定、offerId 签发/复验、核销单事务编排、证号生成与重放判定 |
+| `pet/controller/PetReunionController.java` | `GET /pet/reunion`、`POST /pet/reunion/redeem` |
+| `pet/config/PetEggAssetsProperties.java` + `PetEggAssetResolver.java` | `pet.egg-assets` 七蛋图配置与解析 |
 | `pet/dto/HatchActionDTO.java` | hatch-action 入参（type, payload） |
 | `pet/constant/HatchActionType.java` | 5 动作枚举（minutes + oneTime + from()） |
 | `pet/constant/TodayMood.java` | 今日心情 5 类枚举（开心/平静/想念/兴奋/低落，中文 label） |

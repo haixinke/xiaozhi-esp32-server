@@ -17,7 +17,6 @@ import org.springframework.context.MessageSource;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.utils.SpringContextUtils;
-import xiaozhi.modules.pet.constant.HatchActionType;
 import xiaozhi.modules.pet.dao.HatchActionDao;
 import xiaozhi.modules.pet.dao.PetDao;
 import xiaozhi.modules.pet.dto.HatchActionDTO;
@@ -47,7 +46,7 @@ class HatchActionServiceImplTest {
 
     private static final Long USER_ID = 1001L;
     private static final String PET_ID = "pet-egg-1";
-    private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
+    private static final long HATCH_DURATION_MS = 120L * 60 * 60 * 1000;
     private static final long ONE_MINUTE_MS = 60L * 1000;
 
     @BeforeAll
@@ -98,7 +97,7 @@ class HatchActionServiceImplTest {
         Date hatchStart = new Date(startTs);
         pet.setHatchStartTime(hatchStart);
         pet.setExpectedHatchTime(new Date(startTs + HATCH_DURATION_MS));
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(0L);
 
         HatchActionDTO dto = dto("NICKNAME", Map.of("nickname", "小金鱼"));
@@ -116,7 +115,7 @@ class HatchActionServiceImplTest {
         assertThat(updated.getHatchStartTime()).isEqualTo(hatchStart);
         assertThat(updated.getExpectedHatchTime()).isNotNull();
         long span = updated.getExpectedHatchTime().getTime() - updated.getHatchStartTime().getTime();
-        // expected = start + 24h - 720min => 提前 12h
+        // expected = start + 120h - 720min => 提前 12h
         assertThat(span).isEqualTo(HATCH_DURATION_MS - 720 * ONE_MINUTE_MS);
         assertThat(updated.getAcceleratedMinutes()).isEqualTo(720);
         assertThat(updated.getNickname()).isEqualTo("小金鱼");
@@ -133,14 +132,14 @@ class HatchActionServiceImplTest {
     }
 
     @Test
-    @DisplayName("后续WISH - acceleratedMinutes累加120, expectedHatchTime重算变小, added=120")
+    @DisplayName("后续WISH - acceleratedMinutes累加420, expectedHatchTime重算变小, added=420")
     void subsequentWish_accumulatesAndRecomputesExpected() {
         PetEntity pet = eggPet();
         long startTs = 1_700_000_000_000L;
         pet.setHatchStartTime(new Date(startTs));
         pet.setAcceleratedMinutes(720);
         pet.setExpectedHatchTime(new Date(startTs + HATCH_DURATION_MS - 720 * ONE_MINUTE_MS));
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(0L);
 
         HatchActionDTO dto = dto("WISH", null);
@@ -148,14 +147,14 @@ class HatchActionServiceImplTest {
         long originalExpected = pet.getExpectedHatchTime().getTime();
         HatchActionResultVO result = service.recordHatchAction(USER_ID, PET_ID, dto);
 
-        assertThat(result.getAddedMinutes()).isEqualTo(120);
+        assertThat(result.getAddedMinutes()).isEqualTo(420);
 
         ArgumentCaptor<PetEntity> petCaptor = ArgumentCaptor.forClass(PetEntity.class);
         verify(petDao).updateById(petCaptor.capture());
         PetEntity updated = petCaptor.getValue();
-        assertThat(updated.getAcceleratedMinutes()).isEqualTo(840);
+        assertThat(updated.getAcceleratedMinutes()).isEqualTo(1140);
         long expected = updated.getExpectedHatchTime().getTime();
-        long baseExpected = startTs + HATCH_DURATION_MS - 840 * ONE_MINUTE_MS;
+        long baseExpected = startTs + HATCH_DURATION_MS - 1140 * ONE_MINUTE_MS;
         assertThat(expected).isEqualTo(Math.max(baseExpected, startTs));
         // 比动作前更早(加速使其提前)
         assertThat(expected).isLessThan(originalExpected);
@@ -168,7 +167,7 @@ class HatchActionServiceImplTest {
     void duplicateDailyWish_isIdempotent() {
         PetEntity pet = eggPet();
         pet.setHatchStartTime(new Date());
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(1L);
 
         HatchActionResultVO result = service.recordHatchAction(USER_ID, PET_ID, dto("WISH", null));
@@ -186,7 +185,7 @@ class HatchActionServiceImplTest {
         PetEntity pet = eggPet();
         pet.setHatchStartTime(new Date());
         pet.setNickname("小金鱼");
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(1L);
 
         HatchActionResultVO result = service.recordHatchAction(USER_ID, PET_ID, dto("NICKNAME", Map.of("nickname", "新名字")));
@@ -203,7 +202,7 @@ class HatchActionServiceImplTest {
     void hatchedPet_throwsAlreadyHatched() {
         PetEntity pet = eggPet();
         pet.setHatchStatus("HATCHED");
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
 
         assertThatThrownBy(() -> service.recordHatchAction(USER_ID, PET_ID, dto("WISH", null)))
                 .isInstanceOf(RenException.class)
@@ -218,7 +217,7 @@ class HatchActionServiceImplTest {
     void notOwner_throwsNoPermission() {
         PetEntity pet = eggPet();
         pet.setUserId(9999L);
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
 
         assertThatThrownBy(() -> service.recordHatchAction(USER_ID, PET_ID, dto("WISH", null)))
                 .isInstanceOf(RenException.class)
@@ -232,7 +231,7 @@ class HatchActionServiceImplTest {
     @DisplayName("NICKNAME超10字符 - 抛 RenException, 不update不insert")
     void nicknameTooLong_throws() {
         PetEntity pet = eggPet();
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(0L);
 
         assertThatThrownBy(() -> service.recordHatchAction(USER_ID, PET_ID, dto("NICKNAME", Map.of("nickname", "12345678901"))))
@@ -246,7 +245,7 @@ class HatchActionServiceImplTest {
     @DisplayName("不支持type - 抛 RenException(\"不支持的动作类型\")")
     void unsupportedType_throws() {
         PetEntity pet = eggPet();
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
 
         assertThatThrownBy(() -> service.recordHatchAction(USER_ID, PET_ID, dto("UNKNOWN", null)))
                 .isInstanceOf(RenException.class)
@@ -274,7 +273,7 @@ class HatchActionServiceImplTest {
         long startTs = 1_700_000_000_000L;
         pet.setHatchStartTime(new Date(startTs));
         pet.setExpectedHatchTime(new Date(startTs + HATCH_DURATION_MS));
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(0L);
 
         HatchActionDTO dto = dto("DOODLE", Map.of("artUrl", "https://oss.eggbabe.com/eggbabe/avatar/u1/a.png"));
@@ -298,7 +297,7 @@ class HatchActionServiceImplTest {
     void duplicateDoodle_updatesExistingPayload() {
         PetEntity pet = eggPet();
         pet.setHatchStartTime(new Date());
-        when(petDao.selectById(PET_ID)).thenReturn(pet);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
         when(hatchActionDao.selectCount(any())).thenReturn(1L);
 
         HatchActionEntity existing = new HatchActionEntity();
@@ -328,10 +327,41 @@ class HatchActionServiceImplTest {
         assertThat(updated.getPayload()).doesNotContain("old.png");
     }
 
-    // 静态引用, 防止 IDE 误判 import 未使用
-    @SuppressWarnings("unused")
-    private HatchActionType unused() {
-        return HatchActionType.NICKNAME;
+    @Test
+    void thirdDailyActionStillRecordsCompletionWithoutAcceleration() {
+        PetEntity pet = eggPet();
+        pet.setHatchStartTime(new Date());
+        pet.setAcceleratedMinutes(840);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
+        when(hatchActionDao.selectCount(any())).thenReturn(0L, 2L);
+
+        HatchActionResultVO result = service.recordHatchAction(USER_ID, PET_ID, dto("LESSON", null));
+
+        assertThat(result.isAlreadyDone()).isFalse();
+        assertThat(result.getAddedMinutes()).isZero();
+        assertThat(pet.getAcceleratedMinutes()).isEqualTo(840);
+        ArgumentCaptor<HatchActionEntity> saved = ArgumentCaptor.forClass(HatchActionEntity.class);
+        verify(hatchActionDao).insert(saved.capture());
+        assertThat(saved.getValue().getAcceleratedMinutes()).isZero();
+    }
+
+    @Test
+    void partialAwardAndNicknameAtCapKeepSixtyHourMinimum() {
+        PetEntity pet = eggPet();
+        Date start = new Date();
+        pet.setHatchStartTime(start);
+        pet.setAcceleratedMinutes(3360);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
+
+        HatchActionResultVO last = service.recordHatchAction(USER_ID, PET_ID, dto("CUDDLE", null));
+        assertThat(last.getAddedMinutes()).isEqualTo(240);
+        assertThat(last.isReadyToHatch()).isFalse();
+        HatchActionResultVO name = service.recordHatchAction(USER_ID, PET_ID, dto("NICKNAME", Map.of("nickname", "团团")));
+        assertThat(name.getAddedMinutes()).isZero();
+        assertThat(name.isAlreadyDone()).isFalse();
+        assertThat(pet.getNickname()).isEqualTo("团团");
+        assertThat(pet.getAcceleratedMinutes()).isEqualTo(3600);
+        assertThat(pet.getExpectedHatchTime().getTime() - start.getTime()).isEqualTo(3600 * ONE_MINUTE_MS);
     }
 
     @Test
@@ -342,7 +372,7 @@ class HatchActionServiceImplTest {
         pet.setUserId(1001L);
         pet.setHatchStatus("EGG");
         pet.setDeletedAt(System.currentTimeMillis());
-        when(petDao.selectById("pet-1")).thenReturn(pet);
+        when(petDao.selectByIdForUpdate("pet-1")).thenReturn(pet);
 
         assertThatThrownBy(() -> service.recordHatchAction(1001L, "pet-1", new HatchActionDTO()))
                 .isInstanceOf(RenException.class)

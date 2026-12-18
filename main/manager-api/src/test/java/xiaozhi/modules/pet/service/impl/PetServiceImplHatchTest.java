@@ -90,7 +90,7 @@ class PetServiceImplHatchTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, null, null,
-                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
+                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)), null);
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
         when(petSceneProperties.randomSceneUrl(anyString())).thenReturn("https://oss.eggbabe.com/default-scenes/fish/scenes-fish-0.jpg");
         // LLM 不可用 → deriveMbti 走兜底(INFP)，不调 LLM
@@ -247,6 +247,21 @@ class PetServiceImplHatchTest {
         verify(agentService, never()).createAgent(any());
         verify(deviceDao, never()).insert(any(DeviceEntity.class));
         verify(petDao, never()).updateById(any(PetEntity.class));
+    }
+
+    @Test
+    void missingDeadlineUsesFiveDaysFromAdoptionMinusAcceleration() {
+        PetEntity pet = eggPetReady();
+        Date start = new Date(System.currentTimeMillis() - 48L * 3600_000);
+        pet.setHatchStartTime(start);
+        pet.setExpectedHatchTime(null);
+        pet.setAcceleratedMinutes(3600);
+        when(petDao.selectByIdForUpdate(PET_ID)).thenReturn(pet);
+
+        assertThatThrownBy(() -> petService.hatch(USER_ID, PET_ID))
+                .isInstanceOfSatisfying(RenException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.PET_HATCH_TIME_NOT_REACHED));
+        assertThat(pet.getExpectedHatchTime().getTime() - start.getTime()).isEqualTo(60L * 3600_000);
     }
 
     @Test

@@ -7,6 +7,7 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - One feature per directory: `.scratch/<feature-slug>/`
 - The spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` — never a single combined tickets file
+- 验收项引用 ADR 时必须写清实现深度，例如“仅接口级拦截”或“包含已建立会话失效”，避免从一句话验收项扩展出跨服务改造。验收范围涉及多个服务时，按服务或独立交付目标拆票，不让一个工单同时承载主要业务流程与横切改造
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 

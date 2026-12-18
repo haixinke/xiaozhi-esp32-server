@@ -85,7 +85,7 @@ class PetServiceImplTodayMoodTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, null, null,
-                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
+                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)), null);
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
     }
 

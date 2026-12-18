@@ -15,4 +15,12 @@ public interface PhotoCaptionService {
      * @return 文案快照，永不为 null
      */
     String drawCaption(String prototype);
+
+    /**
+     * 为自然课合影从独立短句池静态选取一条文案（不调用 LLM，≤15 码点）。
+     *
+     * @param seed 任务标识等稳定种子，保证同一任务重复生成时短句一致
+     * @return 审核过的自然课短句，永不为 null
+     */
+    String drawNaturalLessonCaption(long seed);
 }

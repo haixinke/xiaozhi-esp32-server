@@ -38,7 +38,7 @@ public interface PetService extends BaseService<PetEntity> {
 
     /**
      * 破壳：EGG 态蛋到点后破壳。
-     * 校验 hatchStatus==EGG 且 now>=expectedHatchTime(adopt 设 now+7d，无动作蛋到点即破)。
+     * 校验 hatchStatus==EGG 且 now>=expectedHatchTime(领养后自然孵化 5 天，最多加速 60 小时)。
      * 命理 bazi 主导 → LLM 推 MBTI → LLM 生成性格(作 agent 系统提示词)；
      * 手动建蛋设备(macAddress=id)；agent 注入个性；回填破壳档案。
      */

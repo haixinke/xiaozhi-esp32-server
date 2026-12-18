@@ -49,7 +49,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("PetService.createEgg 纯数据库建蛋测试")
 class PetServiceImplCreateEggTest {
 
-    private static final long HATCH_DURATION_MS = 24L * 60 * 60 * 1000;
+    private static final long HATCH_DURATION_MS = 120L * 60 * 60 * 1000;
 
     @BeforeAll
     static void initMessageSource() {
@@ -83,7 +83,7 @@ class PetServiceImplCreateEggTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties, wechatPhoneGate, null,
-                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
+                companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)), null);
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
     }
 
@@ -132,7 +132,7 @@ class PetServiceImplCreateEggTest {
     }
 
     @Test
-    @DisplayName("createEgg 设置 24 小时孵化基线")
+    @DisplayName("createEgg 设置 120 小时孵化基线")
     void createEggSetsHatchBaseline() {
         petService.createEgg(1004L, "锦鲤");
 

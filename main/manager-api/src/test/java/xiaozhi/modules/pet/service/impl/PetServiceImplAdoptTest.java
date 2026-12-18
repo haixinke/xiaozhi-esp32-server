@@ -90,7 +90,7 @@ class PetServiceImplAdoptTest {
         petService = new PetServiceImpl(petDao, deviceDao, llmService, chatHistoryDao,
                 memoryDao, userProfileDao, agentService, null, eventPublisher,
                 avatarProperties, collectionCardProperties, petCollectionCardService, petSceneProperties,
-                wechatPhoneGate, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)));
+                wechatPhoneGate, null, companionDaysService, new xiaozhi.modules.pet.service.impl.PetAdoptionModule(petDao, org.mockito.Mockito.mock(xiaozhi.modules.pet.dao.PdcEggNoSequenceDao.class)), null);
         when(petCollectionCardService.listByPetId(anyString())).thenReturn(java.util.List.of());
     }
 
@@ -172,10 +172,10 @@ class PetServiceImplAdoptTest {
         assertThat(saved.getGender()).isNull();
         assertThat(saved.getBloodType()).isNull();
         assertThat(saved.getHatchedAt()).isNull();
-        // Model X: adopt 即为破壳时间基线，已写 hatchStartTime/expectedHatchTime(now+24h)
+        // Model X: adopt 即为破壳时间基线，已写 hatchStartTime/expectedHatchTime(now+120h)
         assertThat(saved.getHatchStartTime()).isNotNull();
         assertThat(saved.getExpectedHatchTime()).isNotNull();
-        long hatchDurationMs = 24L * 60 * 60 * 1000;
+        long hatchDurationMs = 120L * 60 * 60 * 1000;
         long span = saved.getExpectedHatchTime().getTime() - saved.getHatchStartTime().getTime();
         assertThat(span).isEqualTo(hatchDurationMs);
 
@@ -254,7 +254,7 @@ class PetServiceImplAdoptTest {
         assertThat(saved.getHatchStatus()).isEqualTo("EGG");
         assertThat(saved.getUserId()).isEqualTo(userId);
         assertThat(PROTOTYPES).contains(saved.getPrototype());
-        // 不核销、不演示快孵（走普通 24h 孵化）
+        // 不核销、不演示快孵（走普通 120h 孵化）
         verify(petDao, never()).updateById(any(PetEntity.class));
         assertThat(saved.getAcceleratedMinutes()).isZero();
         // 返回 VO 与实体一致

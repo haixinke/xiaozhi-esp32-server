@@ -1,4 +1,9 @@
 # dev 环境差异配置（公共配置见 application.yml）
+pet:
+  reunion:
+    enabled: ${PET_REUNION_ENABLED:true}
+    cutoff-time: ${PET_REUNION_CUTOFF_TIME:2026-12-18T00:00:00+08:00}
+
 knife4j:
   production: false
   basic:

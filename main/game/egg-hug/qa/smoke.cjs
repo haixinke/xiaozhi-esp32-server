@@ -49,6 +49,26 @@ async function run() {
     })
     for (const peak of peaks) assert.ok(peak > 0.001 && peak < 1)
     const tray = page.locator('.tray')
+    // Level seven exposes one movable egg of every color.
+    await page.click('#level')
+    await page.locator('#choices button').nth(6).click()
+    for (const color of ['y', 'g', 'c', 'p', 'b']) {
+      const egg = page.locator('.slot:last-child img.' + color)
+      const filter = () => egg.evaluate((el) => getComputedStyle(el).filter)
+      const original = await filter()
+      await egg.locator('../..').click()
+      assert.equal(await filter(), original, 'Selection changed ' + color)
+      await page.click('.target')
+      await page.waitForFunction(() => !busy)
+      const landed = tray.last().locator('img.' + color)
+      assert.equal(
+        await landed.evaluate((el) => getComputedStyle(el).filter),
+        original,
+      )
+      await page.click('#undo')
+    }
+    await page.click('#level')
+    await page.click('#choices button')
     async function step() {
       await page.click('#hint')
       await page.click('.target')

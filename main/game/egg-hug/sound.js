@@ -1,11 +1,12 @@
 'use strict'
 
-// Reuse the undo history so restoring a board also restores its melody.
+// 历史可能保存旧版托数组或新版状态对象，统一取出 rows 后统计连续消除。
 function clearStreak(history, board) {
+  const rowsOf = (item) => (Array.isArray(item) ? item : item.rows)
   let streak = 1
-  let remaining = board.join('').length
+  let remaining = rowsOf(board).join('').length
   for (let i = history.length - 1; i >= 0; i--) {
-    const previous = history[i].join('').length
+    const previous = rowsOf(history[i]).join('').length
     if (previous === remaining) break
     remaining = previous
     streak++
@@ -14,7 +15,9 @@ function clearStreak(history, board) {
 }
 
 function createVoices(ctx, output) {
-  const scale = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2]
+  // 八级音阶覆盖最多八组连续消除，避免音高或索引越界。
+  const scale = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2]
+  const tone = (i) => scale[Math.min(Math.max(i, 0), scale.length - 1)]
   const noise = ctx.createBuffer(
     1,
     Math.ceil(ctx.sampleRate * 0.16),
@@ -82,7 +85,7 @@ function createVoices(ctx, output) {
       note(t, 700, 0.11, 0.027, 1580)
     },
     jump(t, i) {
-      note(t, 420 * scale[i], 0.23, 0.066, 980 * scale[i], 0.033)
+      note(t, 420 * tone(i), 0.23, 0.066, 980 * tone(i), 0.033)
     },
     land(t, i) {
       const source = ctx.createBufferSource()
@@ -93,22 +96,50 @@ function createVoices(ctx, output) {
       source.connect(soft)
       envelope(soft, t, 0.14, 0.09, 0.004)
       source.start(t)
-      note(t, 245 * scale[i], 0.19, 0.12, 110 * scale[i])
-      note(t + 0.025, 380 * scale[i], 0.16, 0.06, 520 * scale[i])
+      note(t, 245 * tone(i), 0.19, 0.12, 110 * tone(i))
+      note(t + 0.025, 380 * tone(i), 0.16, 0.06, 520 * tone(i))
     },
     blocked(t) {
       note(t, 315, 0.24, 0.088, 174)
       note(t + 0.085, 215, 0.18, 0.047, 148)
     },
     merge(t, i) {
-      const f = scale[i] * 228
+      const f = tone(i) * 228
       note(t, f, 0.3, 0.105, f * 0.72)
       note(t + 0.11, f * 0.86, 0.26, 0.11, f * 1.5)
       note(t + 0.22, f * 1.25, 0.27, 0.09, f * 2)
     },
     jar(t, i) {
-      bell(t, 784 * scale[i], 0.078)
-      bell(t + 0.095, 1176 * scale[i], 0.046)
+      bell(t, 784 * tone(i), 0.078)
+      bell(t + 0.095, 1176 * tone(i), 0.046)
+    },
+    reveal(t) {
+      note(t, 620, 0.24, 0.07, 1240, 0.02)
+      note(t + 0.11, 1040, 0.3, 0.05, 1560)
+      bell(t + 0.2, 1318, 0.032)
+    },
+    thaw(t) {
+      note(t, 1568, 0.26, 0.045, 988)
+      note(t + 0.09, 1318, 0.3, 0.038, 784)
+      bell(t + 0.18, 1047, 0.03)
+    },
+    unlock(t) {
+      const thud = ctx.createBufferSource()
+      thud.buffer = noise
+      const low = ctx.createBiquadFilter()
+      low.type = 'lowpass'
+      low.frequency.value = 900
+      thud.connect(low)
+      envelope(low, t, 0.18, 0.08, 0.004)
+      thud.start(t)
+      note(t, 196, 0.2, 0.1, 130)
+      bell(t + 0.12, 880, 0.05)
+      bell(t + 0.22, 1318, 0.035)
+    },
+    chapter(t) {
+      ;[659, 784, 988, 1318].forEach((f, i) =>
+        bell(t + i * 0.09, f, 0.036),
+      )
     },
     win(t) {
       ;[523, 659, 784, 1047, 1318, 1047].forEach((f, i) =>
@@ -196,8 +227,10 @@ function createGameSound() {
       return enabled
     },
     play(name, index = 0, delay = 0) {
-      if (voices) voices[name](ctx.currentTime + delay, index)
+      if (!voices || !voices[name]) return
+      voices[name](ctx.currentTime + delay, index)
     },
   }
 }
-if (typeof module !== 'undefined') module.exports = { clearStreak }
+if (typeof module !== 'undefined')
+  module.exports = { clearStreak, createVoices, createMix }

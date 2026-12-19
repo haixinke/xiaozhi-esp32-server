@@ -6,7 +6,8 @@
     content="width=device-width,initial-scale=1,viewport-fit=cover"
   />
   <title>蛋宝宝排排坐</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="style.css?v=10" />
   <main>
     <div class="wall"></div>
     <header>
@@ -27,13 +28,20 @@
       <button id="hint" aria-label="提示"></button>
       <button id="reset" aria-label="重来"></button>
     </footer>
-    <dialog>
+    <dialog id="panel">
       <h2></h2>
+      <div id="chapter-bar"></div>
+      <div id="chapter-info"></div>
       <div id="choices"></div>
-      <button id="back">继续游戏</button>
+      <div id="actions">
+        <button id="back">继续游戏</button>
+      </div>
     </dialog>
   </main>
+  <script src="levels.data.js"></script>
+  <script src="engine.js"></script>
   <script src="rules.js"></script>
+  <script src="progress.js"></script>
   <script src="starlight.js"></script>
   <script src="sound.js"></script>
   <script src="play.js"></script>

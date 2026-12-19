@@ -3,6 +3,16 @@
 const sparkle = new Image()
 sparkle.src = 'star.svg'
 
+// 玻璃罐中心锚点：所有飞星汇聚到同一个罐中心。
+function jarAnchor(jar) {
+  const rect = jar.getBoundingClientRect()
+  return {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2,
+    size: rect.width * 0.4,
+  }
+}
+
 // Each egg sends a spark along a quadratic curve to the same jar.
 async function starlight(eggs, jar) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -15,16 +25,18 @@ async function starlight(eggs, jar) {
   canvas.height = innerHeight * ratio
   const ctx = canvas.getContext('2d')
   ctx.scale(ratio, ratio)
-  const end = jar.getBoundingClientRect()
-  const size = end.width * 0.4
+  const anchor = jarAnchor(jar)
+  const size = anchor.size
+  const targetX = anchor.x
+  const targetY = anchor.y
   const paths = eggs.map((egg) => {
     const start = egg.getBoundingClientRect()
     const x = start.left + start.width * 0.52
     const y = start.top + start.height * 0.15
     const rise = Math.min(size * 3, y * 0.42)
     return (t) => [
-      x + t * (end.left + end.width / 2 - x),
-      y + t * t * (end.top + end.height * 0.6 - y) - 2 * t * (1 - t) * rise,
+      x + t * (targetX - x),
+      y + t * t * (targetY - y) - 2 * t * (1 - t) * rise,
     ]
   })
   document.body.append(canvas)

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>蛋宝宝排排坐 · 关卡美术审核</title>
+  <link rel="stylesheet" href="review.css?v=3" />
+  <main>
+    <section class="left">
+      <div class="phone" aria-label="关卡合成预览">
+        <strong id="level"></strong>
+        <div id="message"></div>
+        <div id="board"></div>
+      </div>
+      <div class="transport">
+        <button id="prev">上一步</button>
+        <output id="progress"></output>
+        <button id="next">下一步</button>
+      </div>
+    </section>
+    <section class="right">
+      <small>蛋宝宝排排坐　/　关卡 11 – 100</small>
+      <h1>关卡美术审核</h1>
+      <p>
+        选场景或关卡查看实际排布。用上一步、下一步回放解法，画面内的游戏按钮仅作展示。
+      </p>
+      <div id="scenes"></div>
+      <div class="toolbar">
+        <label
+          >关卡
+          <select id="jump"></select
+        ></label>
+        <button id="reset">回到初始</button>
+        <a id="raw" target="_blank">查看场景原图</a>
+      </div>
+      <h2>七色蛋与机关</h2>
+      <div id="sprites"></div>
+      <p id="details"></p>
+      <section class="check">
+        <h2>审核意见 <span id="count"></span></h2>
+        <label
+          >审核对象
+          <select id="asset"></select
+        ></label>
+        <select id="status" aria-label="审核结果">
+          <option>待审核</option>
+          <option>通过</option>
+          <option>需调整</option>
+        </select>
+        <textarea
+          id="note"
+          placeholder="记录希望调整的细节…"
+          aria-label="意见"
+        ></textarea>
+        <div class="toolbar">
+          <small id="saved">意见只保存在此浏览器</small
+          ><button id="export">导出意见</button>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script src="engine.js"></script>
+  <script src="levels.js"></script>
+  <script src="review.js"></script>
+</html>

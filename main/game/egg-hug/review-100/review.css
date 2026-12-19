@@ -1,0 +1,291 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f8f6ed;
+  color: #253e35;
+  font:
+    15px/1.5 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+}
+main {
+  display: grid;
+  grid-template-columns: 42% 1fr;
+  gap: 6%;
+  max-width: 1150px;
+  margin: auto;
+  padding: 38px 4% 70px;
+}
+.left {
+  align-self: start;
+  position: sticky;
+  top: 24px;
+}
+.phone {
+  position: relative;
+  container-type: inline-size;
+  width: min(100%, 44vh);
+  aspect-ratio: 9/16;
+  margin: auto;
+  background-size: 100% 100%;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: 0 12px 35px #3029052b;
+}
+#level,
+#message {
+  position: absolute;
+  width: 100%;
+  text-align: center;
+  color: #294918;
+}
+#level {
+  top: 3.6cqw;
+  font-weight: 1000;
+  font-size: 6.6cqw;
+  line-height: 15cqw;
+  -webkit-text-stroke: 0.18cqw;
+}
+#message {
+  top: 22cqw;
+  font-size: 3.6cqw;
+  font-weight: 700;
+  text-shadow: 0 1px 5px white;
+}
+.night #message,
+.forest #message {
+  color: white;
+  text-shadow: 0 1px 4px #18231b;
+}
+#board {
+  position: absolute;
+  inset: 32cqw 2% 34cqw;
+  display: grid;
+  place-items: center;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--lines), 1fr);
+}
+.tray {
+  position: relative;
+  width: min(96%, calc(332cqw / var(--lines)));
+  aspect-ratio: 3.05;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  isolation: isolate;
+}
+.tray:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
+#board.dual .tray:last-child:nth-child(odd) {
+  width: 46cqw;
+}
+.tray::before {
+  content: '';
+  position: absolute;
+  inset: 20% 0 -8%;
+  background: url(../tray.webp) center / 100% 100%;
+  filter: drop-shadow(0 1cqw 1cqw #44210755);
+}
+.slot {
+  display: block;
+  width: 22%;
+  aspect-ratio: 1;
+  position: relative;
+  bottom: 23%;
+}
+.slot img {
+  width: 140%;
+  height: 121%;
+  bottom: 0;
+  left: -22%;
+  position: absolute;
+}
+.slot img.new {
+  width: 133%;
+  height: 120%;
+  left: -18%;
+  bottom: 1%;
+}
+/* Match the original eggs' visible outline and baseline after alpha padding. */
+.slot img:is(.o, .v) {
+  width: 137%;
+  height: 118%;
+  left: -18%;
+  bottom: 2%;
+}
+.slot img.ice {
+  width: 109%;
+  height: 132%;
+  left: -4%;
+  bottom: -7%;
+}
+.y {
+  filter: sepia(0.55) saturate(3);
+}
+.g {
+  filter: saturate(1.35) brightness(1.1) hue-rotate(9deg);
+}
+.c {
+  filter: saturate(1.8) brightness(0.88);
+}
+.b,
+.p {
+  filter: saturate(1.45) brightness(1.04);
+}
+.seal {
+  position: absolute;
+  inset: 20% 15% 12%;
+  border-radius: 30px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: #fff2c9;
+  border: 1px solid #ddaa60;
+  box-shadow: 0 2px 4px #75462655;
+  font-size: 3.5cqw;
+  font-weight: 900;
+}
+.seal img {
+  height: 118%;
+  aspect-ratio: 1;
+}
+.seal img.key {
+  height: 82%;
+  margin-left: 2%;
+}
+.seal img.key.new {
+  height: 74%;
+}
+.seal img.key.old {
+  height: 76%;
+}
+.transport,
+.toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.transport {
+  justify-content: center;
+  margin-top: 18px;
+}
+output {
+  min-width: 72px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+button,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  background: #fffcf4;
+  border: 1px solid #cdd3c7;
+  border-radius: 10px;
+  padding: 7px 12px;
+  cursor: pointer;
+}
+button:hover,
+button.active,
+#next,
+#export {
+  background: #285443;
+  color: white;
+}
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+small,
+p,
+#count {
+  color: #64736a;
+}
+h1 {
+  font-size: clamp(26px, 3vw, 38px);
+  margin: 7px 0;
+  letter-spacing: 0.03em;
+}
+h2 {
+  font-size: 18px;
+  margin: 20px 0 12px;
+}
+p {
+  margin: 4px 0 18px;
+}
+a {
+  color: #225945;
+}
+#scenes,
+#sprites {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+  margin: 8px 0 15px;
+}
+#scenes button {
+  padding: 4px 4px 6px;
+  font-size: 13px;
+}
+#scenes img {
+  display: block;
+  width: 100%;
+  border-radius: 7px;
+  margin-bottom: 5px;
+}
+#sprites a {
+  text-decoration: none;
+  display: grid;
+  justify-items: center;
+  font-size: 13px;
+}
+#sprites img {
+  width: min(100%, 70px);
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+#sprites img:is(.o, .v) {
+  scale: .98 .98;
+}
+.check {
+  border-top: 1px solid #cdd3c7;
+}
+#count {
+  font-size: 14px;
+  float: right;
+}
+textarea {
+  display: block;
+  width: 100%;
+  height: 74px;
+  margin: 12px 0;
+  cursor: text;
+}
+.check .toolbar {
+  justify-content: space-between;
+}
+@media (max-width: 780px) {
+  main {
+    display: block;
+    padding: 18px 14px 55px;
+    max-width: 520px;
+  }
+  .left {
+    position: static;
+    margin-bottom: 24px;
+  }
+  .phone {
+    width: min(100%, 39vh);
+  }
+  #scenes button {
+    font-size: 12px;
+  }
+  .toolbar {
+    gap: 7px;
+    font-size: 14px;
+  }
+}

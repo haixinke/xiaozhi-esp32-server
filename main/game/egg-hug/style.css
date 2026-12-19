@@ -1,0 +1,319 @@
+* {
+  box-sizing: border-box;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+body {
+  margin: 0;
+  background: #748457;
+  color: #30491a;
+  font:
+    800 16px 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: url(room.jpg) center/cover;
+  filter: blur(25px) brightness(0.65);
+}
+main {
+  width: min(100vw, 56.25vh);
+  width: min(100vw, 56.25dvh);
+  height: 100vh;
+  height: 100dvh;
+  margin: auto;
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+  box-shadow: 0 0 60px #23311977;
+}
+/* Keep the plaque, jar and button artwork in proportion. Only the wall stretches. */
+header,
+.wall,
+footer {
+  position: absolute;
+  width: 100%;
+  background-image: url(room.jpg);
+}
+header {
+  top: 0;
+  height: 32cqw;
+  background-size: 100% 177.78cqw;
+}
+.wall {
+  top: calc(32cqw - 0.5px);
+  bottom: calc(34cqw - 0.5px);
+  background-size: 100% 159.05%;
+  background-position: 50% 48.48%;
+}
+footer {
+  bottom: 0;
+  height: 34cqw;
+  background-size: 100% 177.78cqw;
+  background-position: bottom;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 2%;
+  padding-bottom: 5cqw;
+}
+button {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 100px;
+}
+button:disabled {
+  cursor: default;
+}
+button:focus-visible {
+  outline: 3px solid #177d64;
+}
+footer button {
+  height: 15cqw;
+  width: 27.5%;
+}
+footer button:active:not(:disabled) {
+  background: #924b0026;
+  box-shadow: inset 0 3px 12px #8f64195c;
+}
+#sound {
+  position: absolute;
+  top: 6cqw;
+  left: 6cqw;
+  width: 11cqw;
+  height: 11cqw;
+  background: #fff7daba;
+  border: 2px solid #fffbe3;
+  box-shadow: 0 3px 5px #80501442;
+  display: grid;
+  place-items: center;
+}
+svg {
+  width: 55%;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#level {
+  position: absolute;
+  width: 46%;
+  height: 16cqw;
+  top: 3cqw;
+  left: 27%;
+  font:
+    1000 7cqw 'Arial Rounded MT Bold',
+    'PingFang SC',
+    sans-serif;
+  text-shadow:
+    0 1px 1px #132f05,
+    0 -1px 1px #91a358;
+  -webkit-text-stroke: 0.22cqw;
+}
+#score {
+  position: absolute;
+  left: 82.6%;
+  width: 13.2%;
+  height: 9cqw;
+  top: 14.2cqw;
+}
+#score span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.star {
+  display: block;
+  background: url(star.svg) center/contain no-repeat;
+  width: 35%;
+  aspect-ratio: 1;
+  position: absolute;
+  filter: drop-shadow(0 0 4px #ffe35c);
+}
+#score .star:nth-of-type(1) {
+  bottom: 0;
+  left: 33%;
+}
+#score .star:nth-of-type(2) {
+  bottom: 3%;
+  left: 0;
+  rotate: -15deg;
+}
+#score .star:nth-of-type(3) {
+  bottom: 2%;
+  right: 0;
+  rotate: 12deg;
+}
+#score .star:nth-of-type(4) {
+  bottom: 38%;
+  left: 16%;
+  rotate: -5deg;
+}
+#score .star:nth-of-type(5) {
+  bottom: 40%;
+  right: 16%;
+  rotate: 20deg;
+}
+#message {
+  position: absolute;
+  top: 22cqw;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  font-size: 3.6cqw;
+  text-shadow:
+    0 1px 3px white,
+    0 0 8px #fff;
+}
+#board {
+  position: absolute;
+  inset: 32cqw 0 34cqw;
+  display: grid;
+  grid-template-rows: repeat(var(--rows), 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  container-type: size;
+}
+.tray {
+  position: relative;
+  width: min(90cqw, calc(303cqh / var(--rows)));
+  aspect-ratio: 3.05;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.tray::before {
+  content: '';
+  position: absolute;
+  inset: 20% 0 -8%;
+  background: url(tray.webp) center / 100% 100%;
+  filter: drop-shadow(0 2cqw 1.6cqw #36230c59);
+}
+.slot {
+  width: 22%;
+  aspect-ratio: 1;
+  position: relative;
+  bottom: 23%;
+}
+img {
+  position: absolute;
+  width: 140%;
+  height: 121%;
+  bottom: 0;
+  left: -22%;
+  pointer-events: none;
+  transform-origin: 50% 90%;
+  filter: saturate(1.45) brightness(1.04) drop-shadow(0 3px 2px #71381044);
+}
+.y {
+  filter: sepia(0.55) saturate(3);
+}
+.c {
+  filter: saturate(1.8) brightness(0.88);
+}
+.picked img {
+  translate: 0 -16%;
+  rotate: 6deg;
+  filter: saturate(1.5) drop-shadow(0 0 5px #fffcaa);
+}
+.tray:has(.picked) {
+  z-index: 1;
+}
+.target::before {
+  filter: drop-shadow(0 3px 3px #ffdc51) drop-shadow(0 4px 7px #ffbe25);
+}
+/* Anchor each ring to the recess in tray.webp, independently of egg spacing. */
+.target .slot:empty {
+  position: static;
+}
+.slot:nth-child(1) {
+  --center: 17.67%;
+}
+.slot:nth-child(2) {
+  --center: 39%;
+}
+.slot:nth-child(3) {
+  --center: 60.17%;
+}
+.slot:nth-child(4) {
+  --center: 81.5%;
+}
+.target .slot:empty::before {
+  content: '';
+  position: absolute;
+  left: var(--center);
+  top: 54.1%;
+  width: 17%;
+  height: 36%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #fff8be55, #ffdc5188);
+  box-shadow:
+    inset 0 0 0 2px #fff8c1,
+    0 0 9px #ffca25;
+}
+.merging img {
+  filter: brightness(1.16) saturate(1.55) drop-shadow(0 0 2px #fff)
+    drop-shadow(0 0 6px #ffcf20);
+}
+dialog {
+  text-align: center;
+  padding: 26px;
+  width: min(85vw, 350px);
+  border-radius: 36px;
+  border: 5px solid #fffbde;
+  background: #fff1cd;
+  box-shadow:
+    0 6px #bf9356,
+    0 9px 12px #40290555;
+  color: inherit;
+}
+dialog::backdrop {
+  background: #32372175;
+  backdrop-filter: blur(4px);
+}
+h2 {
+  margin: 4px auto 16px;
+}
+#choices {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px 4px;
+}
+dialog button {
+  height: 42px;
+  background: linear-gradient(#fffde7, #ffdc94);
+  box-shadow: 0 3px #c59559;
+}
+#back {
+  margin: 20px auto 4px;
+  min-width: 130px;
+  background: linear-gradient(#f6ffbf, #bcd979);
+  box-shadow: 0 4px #749145;
+}
+.g {
+  filter: saturate(1.35) brightness(1.1) hue-rotate(9deg)
+    drop-shadow(0 3px 2px #71381044);
+}
+@media (max-aspect-ratio: 1/2) {
+  .tray {
+    aspect-ratio: 2.84;
+    width: min(90cqw, calc(282cqh / var(--rows)));
+  }
+  img {
+    height: 126%;
+  }
+}

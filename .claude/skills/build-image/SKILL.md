@@ -1,11 +1,11 @@
 ---
 name: build-image
-description: 构建并推送本项目 Docker 镜像到阿里云 ACR（个人版仓库），覆盖三个模块——后端服务 manager-api（scripts/run-build-manager.sh）、智控台 manager-web（scripts/run-build-web.sh）、聊天服务 xiaozhi-server（scripts/run-build-xiaozhi.sh）。当用户说"打镜像"、"构建镜像"、"推送镜像"、"发布镜像"、"build image"、"docker push"、"打个 xxx 的版本"、"发版本"、"发镜像"、"build 镜像"、"出个生产镜像"，或提到给 manager-api / manager-web / 后端服务 / 智控台 / 聊天服务 / xiaozhi-server 打版本发布到生产时使用。流程：询问模块 → 从 .claude/skills/build-image/production-versions.md 读取并展示生产当前版本 → 询问新版本号 → 执行 VERSION=<版本> bash scripts/run-build-<模块>.sh 构建推送 → 成功后回写版本记录。
+description: 构建并推送本项目 Docker 镜像到阿里云 ACR（个人版仓库），覆盖四个模块——后端服务 manager-api（scripts/run-build-manager.sh）、智控台 manager-web（scripts/run-build-web.sh）、聊天服务 xiaozhi-server（scripts/run-build-xiaozhi.sh）、H5 小游戏 games（main/games/scripts/run-build-game.sh，镜像名 bottle-flip）。当用户说"打镜像"、"构建镜像"、"推送镜像"、"发布镜像"、"build image"、"docker push"、"打个 xxx 的版本"、"发版本"、"发镜像"、"build 镜像"、"出个生产镜像"，或提到给 manager-api / manager-web / 后端服务 / 智控台 / 聊天服务 / xiaozhi-server / games / 小游戏 / 瓶空一翻 / bottle-flip 打版本发布到生产时使用。流程：询问模块 → 从 .claude/skills/build-image/production-versions.md 读取并展示生产当前版本 → 询问新版本号 → 执行 VERSION=<版本> bash <构建脚本> 构建推送 → 成功后回写版本记录。
 ---
 
 # 镜像构建与推送
 
-为三个模块构建 Docker 镜像并推送到阿里云 ACR（上海，个人版仓库 `crpi-wvrvx27whligoca7.cn-shanghai.personal.cr.aliyuncs.com/companion-ai`），推送完成后维护本目录下的生产版本记录。
+为四个模块构建 Docker 镜像并推送到阿里云 ACR（上海，个人版仓库 `crpi-wvrvx27whligoca7.cn-shanghai.personal.cr.aliyuncs.com/companion-ai`），推送完成后维护本目录下的生产版本记录。
 
 ## 模块映射
 
@@ -14,11 +14,12 @@ description: 构建并推送本项目 Docker 镜像到阿里云 ACR（个人版�
 | 后端服务 | manager-api | manager-api | `scripts/run-build-manager.sh` | manager-api |
 | 智控台 | manager-web | manager-web | `scripts/run-build-web.sh` | manager-web |
 | 聊天服务 | xiaozhi-server | xiaozhi-server | `scripts/run-build-xiaozhi.sh` | xiaozhi-server |
+| H5 小游戏 | games、bottle-flip、瓶空一翻 | games | `main/games/scripts/run-build-game.sh` | bottle-flip |
 
 ## 版本号约定
 
-- 镜像 tag 原样使用 `VERSION` 的值，项目惯例带 `egg-` 前缀（如 `egg-4.9`）。
-- 如果 `VERSION` 未传给脚本，底层 `_common.sh` 会退化为 `git rev-parse --short HEAD` —— 这通常不是想要的，所以**必须显式传 VERSION**。
+- 镜像 tag 原样使用 `VERSION` 的值。manager-api / manager-web / xiaozhi-server 惯例带 `egg-` 前缀（如 `egg-4.9`）；**games 模块带 `game-` 前缀，从 `game-1.0` 起算**（games 历史 tag `v2.8` 及更早为旧方案，不再沿用）。
+- 如果 `VERSION` 未传给脚本，三个主模块的底层 `_common.sh` 会退化为 `git rev-parse --short HEAD`，games 脚本会退化为 Git 短提交号组合 —— 这通常不是想要的，所以**必须显式传 VERSION**。
 - ACR 凭据：构建脚本会交互式询问 ACR 密码（不回显），或读取环境变量 `ACR_PASSWORD`。凭据不在本 skill 的职责范围内，不要替用户处理密码。
 - 平台默认 `linux/amd64`。
 
@@ -31,6 +32,7 @@ description: 构建并推送本项目 Docker 镜像到阿里云 ACR（个人版�
 - 后端服务（manager-api）
 - 智控台（manager-web）
 - 聊天服务（xiaozhi-server）
+- H5 小游戏（games，镜像名 bottle-flip）
 
 ### 2. 读取并展示当前生产版本
 
@@ -42,20 +44,24 @@ description: 构建并推送本项目 Docker 镜像到阿里云 ACR（个人版�
 
 ### 3. 询问新版本号
 
-询问用户要发布的新版本号（给出当前版本作为参照，并建议惯例格式如 `egg-4.9`）。用 AskUserQuestion 提供"基于当前版本 +1"的推荐项，但允许用户自由输入。
+询问用户要发布的新版本号（给出当前版本作为参照，并建议惯例格式如 `egg-4.9`，games 模块用 `game-1.0`）。用 AskUserQuestion 提供"基于当前版本 +1"的推荐项，但允许用户自由输入。
 
 拿到版本号后做基本校验：
 
 - 非空；
 - 只允许字母、数字、点、下划线、连字符（Docker tag 合法字符：`[A-Za-z0-9_.-]`），不允许冒号、斜杠、空格 —— 这是防止拼出非法镜像名或意外注入 shell 的最小校验；
-- 如果用户没写 `egg-` 前缀，**不要**自作主张加上 —— 先跟用户确认是"原样使用"还是"补前缀"，因为 tag 是原样推送的。
+- 如果用户没写 `egg-` 前缀（games 模块则是 `game-` 前缀），**不要**自作主张加上 —— 先跟用户确认是"原样使用"还是"补前缀"，因为 tag 是原样推送的。
 
 ### 4. 构建并推送
 
 拿到版本号后直接运行，不再要求用户确认（用户已在第 3 步显式给出新版本号，即视为已授权本次推送）：
 
 ```bash
+# manager-api / manager-web / xiaozhi-server：
 VERSION=<用户输入的版本> bash scripts/run-build-<manager|web|xiaozhi>.sh
+
+# games（H5 小游戏，镜像名 bottle-flip）：
+VERSION=<用户输入的版本> bash main/games/scripts/run-build-game.sh
 ```
 
 注意：
@@ -67,7 +73,7 @@ VERSION=<用户输入的版本> bash scripts/run-build-<manager|web|xiaozhi>.sh
 
 ### 5. 推送成功后回写版本记录
 
-仅当上一步脚本退出码为 0 且输出包含 `pushed`（如 `✅ manager-web:egg-2.8 pushed`）时，用 Edit 更新 `production-versions.md` 中对应模块的行为新版本，并向用户确认"版本记录已更新为 egg-x.y"。
+仅当上一步脚本退出码为 0 且输出包含 `pushed`（如 `✅ manager-web:egg-2.8 pushed`、`bottle-flip:game-1.0 pushed`）时，用 Edit 更新 `production-versions.md` 中对应模块的行为新版本，并向用户确认"版本记录已更新为 <新tag>"。
 
 如果脚本失败或输出不含 `pushed`：
 
@@ -77,6 +83,6 @@ VERSION=<用户输入的版本> bash scripts/run-build-<manager|web|xiaozhi>.sh
 
 ## 边界情况
 
-- **用户一次想打多个模块**：按模块逐个走完整流程（每个模块有自己的版本号，不要假设它们共用）。也可以在收集齐三个版本号后依次执行。
+- **用户一次想打多个模块**：按模块逐个走完整流程（每个模块有自己的版本号，不要假设它们共用）。也可以在收集齐所有版本号后依次执行。
 - **版本号与当前生产相同**：提醒用户这会覆盖 ACR 上已有的同名 tag，让用户明确确认后再继续。
 - **production-versions.md 与 ACR 实际不符**：这个文件只是本地记录，可能与线上真实运行的版本脱节（比如有人在别处发了版本没回写）。如果用户提到线上实际版本不同，以用户说的为准，并建议顺便修正记录文件。

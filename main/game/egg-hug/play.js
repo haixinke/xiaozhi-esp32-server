@@ -677,7 +677,7 @@ function canUseWorker() {
   )
 }
 
-function runWorkerSearch(request, onError) {
+function runWorkerSearch(request, onDone, onError) {
   if (workerBroken) return false
   if (!worker) {
     try {
@@ -692,7 +692,7 @@ function runWorkerSearch(request, onError) {
     if (data.requestId !== searchSeq) return
     if (data.id !== level.id || data.key !== engine.orderedKey(state)) return
     if (document.hidden) return
-    applyHintResult(data, data.requestId)
+    onDone(data, data.requestId)
   }
   worker.onerror = () => {
     workerBroken = true
@@ -760,6 +760,7 @@ function requestSearch(onDone, options) {
         maxStates: options.maxStates,
         maxMs: options.maxMs,
       },
+      onDone,
       fallback,
     )
     if (ok) return requestId

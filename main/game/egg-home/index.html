@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffe8bb">
+<title>蛋宝宝的小窝</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game" aria-label="蛋宝宝的小窝">
+  <section id="room" aria-label="我的房间">
+    <div id="scene"></div>
+    <header>
+      <button id="switch" aria-label="切换宠物与管理小窝"><span id="portrait"></span>蛋宝宝的小窝<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      <button id="time" class="round"></button>
+      <button id="sound" class="round"></button>
+    </header>
+    <div id="talk" role="status" hidden></div>
+    <div id="tools" hidden></div>
+    <div id="hunt" hidden></div>
+  </section>
+  <footer>
+    <nav id="dock" aria-label="小窝操作"></nav>
+    <div id="editor" hidden>
+      <div class="row"><strong>我的家具</strong><small id="count"></small><button class="primary" id="done">布置好了</button></div>
+      <div id="drawer"></div>
+      <div id="instructions">点家具摆放，拖动调整位置</div>
+    </div>
+  </footer>
+  <dialog id="modal" aria-labelledby="heading"></dialog>
+</main>
+<script src="rules.js"></script>
+<script src="art.js"></script>
+<script src="play.js"></script>
+</body>
+</html>

@@ -8,4 +8,4 @@
 manager-api: egg-4.19
 manager-web: egg-2.10
 xiaozhi-server: egg-1.12
-games: game-1.1
+games: game-1.5

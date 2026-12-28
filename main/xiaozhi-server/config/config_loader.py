@@ -1,5 +1,6 @@
 import os
 import asyncio
+import json
 import yaml
 from collections.abc import Mapping
 from config.manage_api_client import (
@@ -79,8 +80,16 @@ async def get_config_from_api_async(config):
         }
     config_data["server"]["auth"] = {"enabled": auth_enabled}
     # 对外开放接口的密钥只存在本地配置，不下发到智控台
-    if config.get("open_api"):
-        config_data["open_api"] = config["open_api"]
+    # 生产环境可通过环境变量 OPEN_API_KEYS_JSON 覆盖 keys（保密字典），值是密钥条目的 JSON 数组
+    open_api = dict(config.get("open_api") or {})
+    env_keys = os.environ.get("OPEN_API_KEYS_JSON")
+    if env_keys:
+        try:
+            open_api["keys"] = json.loads(env_keys)
+        except (ValueError, TypeError):
+            pass  # 环境变量格式非法时忽略，回退到本地配置
+    if open_api:
+        config_data["open_api"] = open_api
     # 如果服务器没有prompt_template，则从本地配置读取
     if not config_data.get("prompt_template"):
         config_data["prompt_template"] = config.get("prompt_template")

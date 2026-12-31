@@ -12,7 +12,7 @@
 | [后端服务](main/manager-api/CLAUDE.md) | `main/manager-api/` | Java 21、Spring Boot，管理端与小程序业务接口、设备管理、聊天配置。HTTP 端口 8002，路径前缀 `/xiaozhi` |
 | [管理后台前端（智控台）](main/manager-web/CLAUDE.md) | `main/manager-web/` | Vue 2、Element UI，开发端口 8001 |
 
-**工作范围限制**　`main/digital-human/、main/miniprogram/` 和 `main/manager-mobile/` 始终排除在工作范围之外，不读取、修改、构建或引用其中的内容。
+**工作范围限制**　`main/digital-human/` 和 `main/manager-mobile/` 始终排除在工作范围之外，不读取、修改、构建或引用其中的内容。
 
 ### 独立仓库
 
@@ -57,7 +57,7 @@
 
 ## 代码与协作规范
 
-- **新增代码须有简洁中文注释。** Java 类、接口、枚举用 Javadoc 说明职责和业务语义。概率、状态流转、并发、幂等和边界条件等关键逻辑就地解释设计原因。补注释时保持既有逻辑不变，不泄露密钥、令牌或用户数据。
+- Java 类、接口、枚举用 Javadoc 说明职责和业务语义。永远保留最新的注释，不泄露密钥、令牌或用户数据。
 - **代码定位**　查找业务概念、字段、接口或常量时，先用 `graphify query "概念"` 定位候选文件，再核对源码。首次生成图谱和修改代码后运行 `graphify update .`。本地图谱 `graphify-out/` 不提交。
 - **领域文档**　沿用 [GLOSSARY.md](GLOSSARY.md) 的术语，涉及架构决策时查阅 [docs/adr/](docs/adr/)。维护方式见[领域文档指引](docs/agents/domain.md)。
 - **任务跟踪**　规格和工单默认使用本地 `.scratch/<feature-slug>/` 下的 Markdown 文件。目录结构和状态值见[工单约定](docs/agents/issue-tracker.md)与[分类标签](docs/agents/triage-labels.md)。

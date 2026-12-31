@@ -4,6 +4,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -13,6 +15,7 @@ import me.chanjar.weixin.mp.config.impl.WxMpDefaultConfigImpl;
 import me.chanjar.weixin.mp.util.crypto.WxMpCryptUtil;
 import xiaozhi.modules.pet.service.ImageGenTaskService;
 import xiaozhi.modules.wechat.config.WechatMsgPushProperties;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
@@ -73,6 +76,7 @@ class WechatMsgCallbackControllerTest {
                   <appid><![CDATA[%s]]></appid>
                   <trace_id><![CDATA[trace-xyz]]></trace_id>
                   <version>2</version>
+                  <errcode>0</errcode>
                   <result><suggest>pass</suggest><label>100</label></result>
                 </xml>
                 """.formatted(APPID);
@@ -82,7 +86,7 @@ class WechatMsgCallbackControllerTest {
         String resp = controller.receive(body, msgSignature, TIMESTAMP, NONCE);
 
         assertThat(resp).isEqualTo("success");
-        verify(imageGenTaskService).handleMediaCheckResult("trace-xyz", true);
+        verify(imageGenTaskService).handleMediaCheckResult("trace-xyz", MediaCheckResult.PASS);
     }
 
     @Test
@@ -95,6 +99,7 @@ class WechatMsgCallbackControllerTest {
                   <appid><![CDATA[%s]]></appid>
                   <trace_id><![CDATA[trace-bad]]></trace_id>
                   <version>2</version>
+                  <errcode>0</errcode>
                   <result><suggest>risky</suggest><label>20001</label></result>
                 </xml>
                 """.formatted(APPID);
@@ -103,7 +108,37 @@ class WechatMsgCallbackControllerTest {
 
         controller.receive(body, msgSignature, TIMESTAMP, NONCE);
 
-        verify(imageGenTaskService).handleMediaCheckResult("trace-bad", false);
+        verify(imageGenTaskService).handleMediaCheckResult("trace-bad", MediaCheckResult.RISKY);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "0, review, REVIEW",
+            "-1008, pass, ERROR",
+            "1, risky, ERROR",
+            ", pass, ERROR",
+            "bad-code, review, ERROR",
+            "0, unknown, ERROR",
+            "0, , ERROR"
+    })
+    @DisplayName("receive - 无效审核结论不能判通过或违规，人工复审单独记录")
+    void receive_distinguishesReviewFromInvalidResults(String code, String suggest, MediaCheckResult expected)
+            throws Exception {
+        String plainXml = """
+                <xml>
+                  <MsgType>event</MsgType>
+                  <Event>wxa_media_check</Event>
+                  <trace_id>trace-1</trace_id>
+                  %s
+                  %s
+                </xml>
+                """.formatted(code == null ? "" : "<errcode>" + code + "</errcode>",
+                        suggest == null ? "" : "<result><suggest>" + suggest + "</suggest></result>");
+        String body = encryptEnvelope(plainXml);
+        String signature = SHA1.gen(TOKEN, TIMESTAMP, NONCE, extractEncrypt(body));
+
+        assertThat(controller.receive(body, signature, TIMESTAMP, NONCE)).isEqualTo("success");
+        verify(imageGenTaskService).handleMediaCheckResult("trace-1", expected);
     }
 
     @Test

@@ -4,6 +4,7 @@ import java.time.Duration;
 
 import xiaozhi.modules.pet.vo.ImageGenGalleryVO;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 
 /**
  * AI生图任务服务。
@@ -13,6 +14,12 @@ import xiaozhi.modules.pet.vo.ImageGenTaskVO;
  * 状态机见 {@link xiaozhi.modules.pet.constant.ImageGenTaskStatus}。
  */
 public interface ImageGenTaskService {
+
+    /** 当前账号的临时写真评测权限和微信审核均已开启。 */
+    boolean evaluationActive(Long userId);
+
+    /** 是否跳过了微信内容审核（本地调试）。 */
+    boolean isSkipMediaCheck();
 
     /**
      * 创建生图任务：校验登录/场景/宠物归属/照片URL/幂等/配额，按账号串行落库 PENDING 预占，
@@ -53,9 +60,9 @@ public interface ImageGenTaskService {
      * 回调先于 trace_id 落库到达时暂存，绑定后补处理；幂等：重复推送或状态已迁移时跳过。
      *
      * @param traceId 微信审核 trace_id
-     * @param pass    审核是否通过（suggest=pass）
+     * @param result  审核结论或技术异常
      */
-    void handleMediaCheckResult(String traceId, boolean pass);
+    void handleMediaCheckResult(String traceId, MediaCheckResult result);
 
     /**
      * 清理超时未到终态的任务（PENDING/RUNNING/REVIEWING 且创建时间早于 cutoff），置 FAILED 并释放预占。

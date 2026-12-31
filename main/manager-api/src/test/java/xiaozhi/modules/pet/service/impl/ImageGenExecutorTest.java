@@ -7,10 +7,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
@@ -18,11 +24,14 @@ import org.springframework.web.client.RestTemplate;
 
 import com.aliyun.oss.model.CannedAccessControlList;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.volcengine.ark.runtime.exception.ArkAPIError;
+import com.volcengine.ark.runtime.exception.ArkHttpException;
 import com.volcengine.ark.runtime.model.images.generation.GenerateImagesRequest;
 import com.volcengine.ark.runtime.model.images.generation.ImagesResponse;
 import com.volcengine.ark.runtime.service.ArkService;
 
 import xiaozhi.common.oss.OssService;
+import xiaozhi.common.utils.MessageUtils;
 import xiaozhi.modules.pet.config.SeedreamProperties;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
@@ -32,6 +41,8 @@ import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.service.PhotoCaptionService;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
 import xiaozhi.modules.wechat.entity.WechatUserEntity;
+import xiaozhi.modules.wechat.service.MediaCheckException;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -265,52 +277,181 @@ class ImageGenExecutorTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
     @DisplayName("generate - Seedream异常时任务置FAILED")
-    void generate_seedreamThrows_failsTask() {
-        when(taskDao.selectById(7L)).thenReturn(task(ImageGenTaskStatus.RUNNING.name()));
+    void generate_seedreamThrows_failsTask(CapturedOutput output) {
+        prepareRunningTask();
         when(arkService.generateImages(any(GenerateImagesRequest.class)))
-                .thenThrow(new RuntimeException("ark down"));
-        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+                .thenThrow(new RuntimeException("ark down " + GENERATED_URL));
 
         executor.generate(7L);
 
-        ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
-        // 最后一次 update 为置 FAILED
-        verify(taskDao, org.mockito.Mockito.atLeastOnce()).update(isNull(), captor.capture());
-        assertThat(captor.getValue().getParamNameValuePairs())
-                .containsValue(ImageGenTaskStatus.FAILED.name());
+        assertFailure("MODEL_ERROR");
+        assertThat(output.getAll()).doesNotContain(GENERATED_URL);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "InputImageSensitiveContentDetected, MODEL_REJECTED",
+            "InputImageSensitiveContentDetected.PrivacyInformation, MODEL_REJECTED",
+            "OutputImageSensitiveContentDetected.DeepFake, MODEL_REJECTED",
+            "InputTextSensitiveContentDetected.PolicyViolation, MODEL_REJECTED",
+            "SensitiveContentDetected.SevereViolation, MODEL_REJECTED",
+            "InputImageSensitiveContentDetected.Unknown, MODEL_ERROR",
+            "InvalidParameter, MODEL_ERROR",
+            ", MODEL_ERROR"
+    })
+    @DisplayName("只识别 Seedream 明确的安全错误码，不从 HTTP 状态、错误文案和前缀推断")
+    void generate_arkHttpError(String code, String expected) {
+        prepareRunningTask();
+        var details = new ArkAPIError.ArkErrorDetails();
+        details.setCode(code);
+        details.setMessage("InputImageSensitiveContentDetected " + GENERATED_URL);
+        var error = new ArkHttpException(new ArkAPIError(details), null, 400, "request-id");
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenThrow(error);
+
+        executor.generate(7L);
+
+        assertFailure(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "OutputImageSensitiveContentDetected, MODEL_REJECTED",
+            "ModerationServiceErrorUploadFailed, MODEL_ERROR"
+    })
+    @DisplayName("SDK 返回错误对象时同样区分安全拒绝和技术失败")
+    void generate_arkResponseError(String code, String expected) {
+        prepareRunningTask();
+        var response = new ImagesResponse();
+        var error = new ImagesResponse.Error();
+        error.setCode(code);
+        response.setError(error);
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
+
+        executor.generate(7L);
+
+        assertFailure(expected);
     }
 
     @Test
-    @DisplayName("generate - 结果审核回调早于 trace_id 落库时，绑定后从缓存补处理")
-    void generate_earlyResultCallback_appliedAfterBind() {
-        ImageGenTaskEntity task = task(ImageGenTaskStatus.RUNNING.name());
-        when(taskDao.selectById(7L)).thenReturn(task);
-        ImagesResponse response = new ImagesResponse();
-        ImagesResponse.Image image = new ImagesResponse.Image();
+    @DisplayName("审核提交异常归为微信技术错误，释放配额")
+    void generate_failedReviewSubmission() {
+        prepareReviewSubmission();
+        when(mediaCheckService.mediaCheckAsync(anyString(), anyString()))
+                .thenThrow(new RuntimeException("network failure"));
+        executor.generate(7L);
+        assertFailure("CHECK_ERROR");
+    }
+
+    @Test
+    @DisplayName("结果审核提交时微信访问记录过期，告知批测暂停")
+    void generate_expiredReviewSubmission() {
+        prepareReviewSubmission();
+        // 隔离 RenException 构造时的国际化查找。
+        try (var ignored = mockStatic(MessageUtils.class)) {
+            var expired = new MediaCheckException(61010);
+            when(mediaCheckService.mediaCheckAsync(anyString(), anyString())).thenThrow(expired);
+        }
+        executor.generate(7L);
+        assertFailure("CHECK_USER_EXPIRED");
+    }
+
+    @ParameterizedTest
+    @MethodSource("emptyResponses")
+    @DisplayName("Seedream 无返回数据时不能计为安全拒绝")
+    void generate_emptyResponse(ImagesResponse response) {
+        prepareRunningTask();
+        when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
+        executor.generate(7L);
+        assertFailure("MODEL_ERROR");
+    }
+
+    private static ImagesResponse[] emptyResponses() {
+        var emptyData = new ImagesResponse();
+        emptyData.setData(List.of());
+        var missingImage = new ImagesResponse();
+        missingImage.setData(java.util.Collections.singletonList(null));
+        var blankUrl = new ImagesResponse();
+        blankUrl.setData(List.of(new ImagesResponse.Image()));
+        return new ImagesResponse[]{ null, new ImagesResponse(), emptyData, missingImage, blankUrl };
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 200, 503 })
+    @DisplayName("成图下载空文件或远端失败均属于技术错误")
+    void generate_downloadFailed(int status) {
+        prepareDownload(ResponseEntity.status(status).body(new byte[0]));
+        executor.generate(7L);
+        assertFailure("MODEL_ERROR");
+    }
+
+    @Test
+    @DisplayName("结果审核缺少微信用户时不计模型拒绝")
+    void generate_noWechatUser() {
+        prepareDownload(ResponseEntity.ok(new byte[]{ 1 }));
+        executor.generate(7L);
+        assertFailure("CHECK_ERROR");
+    }
+
+    private void prepareRunningTask() {
+        when(taskDao.selectById(7L)).thenReturn(task(ImageGenTaskStatus.RUNNING.name()));
+        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
+    }
+
+    private void prepareDownload(ResponseEntity<byte[]> download) {
+        prepareRunningTask();
+        var response = new ImagesResponse();
+        var image = new ImagesResponse.Image();
         image.setUrl(GENERATED_URL);
         response.setData(List.of(image));
         when(arkService.generateImages(any(GenerateImagesRequest.class))).thenReturn(response);
-        byte[] bytes = { 1, 2, 3 };
         when(restTemplate.exchange(eq(URI.create(GENERATED_URL)), eq(HttpMethod.GET),
-                any(HttpEntity.class), eq(byte[].class))).thenReturn(ResponseEntity.ok(bytes));
-        WechatUserEntity wechatUser = new WechatUserEntity();
-        wechatUser.setOpenid("openid-1");
-        when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
+                any(HttpEntity.class), eq(byte[].class))).thenReturn(download);
+    }
+
+    private void prepareReviewSubmission() {
+        prepareDownload(ResponseEntity.ok(new byte[]{ 1 }));
+        var user = new WechatUserEntity();
+        user.setOpenid("openid-1");
+        when(wechatUserDao.selectOne(any())).thenReturn(user);
+    }
+
+    private void assertFailure(String code) {
+        ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
+        verify(taskDao, org.mockito.Mockito.times(2)).update(isNull(), captor.capture());
+        var update = captor.getValue();
+        assertThat(update.getSqlSet()).contains("failure_code=", "counted=", "fail_reason=");
+        assertThat(update.getParamNameValuePairs()).containsValue(ImageGenTaskStatus.FAILED.name())
+                .containsValue(code).containsValue("生成失败，请重试").containsValue(0);
+        assertThat(update.getParamNameValuePairs().toString()).doesNotContain(GENERATED_URL);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "PASS, SUCCEEDED,",
+            "RISKY, FAILED, OUTPUT_REJECTED",
+            "REVIEW, FAILED, OUTPUT_REVIEW",
+            "ERROR, FAILED, CHECK_ERROR"
+    })
+    @DisplayName("generate - 结果审核回调早于 trace_id 落库时，绑定后从缓存补处理")
+    void generate_earlyResultCallback_appliedAfterBind(MediaCheckResult result, String status, String failure) {
+        prepareReviewSubmission();
         when(mediaCheckService.mediaCheckAsync(eq(RESULT_OSS_URL), eq("openid-1"))).thenAnswer(inv -> {
-            callbackCache.remember("trace-result-early", true);
+            callbackCache.remember("trace-result-early", result);
             return "trace-result-early";
         });
-        when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
 
         executor.generate(7L);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
-        // 三次 update：文案落库 + 推进 REVIEWING + 早到回调补处理 SUCCEEDED
+        // 三次 update：文案落库、推进 REVIEWING、处理早到回调。
         verify(taskDao, org.mockito.Mockito.times(3)).update(isNull(), captor.capture());
-        assertThat(captor.getAllValues().get(2).getParamNameValuePairs())
-                .containsValue(ImageGenTaskStatus.SUCCEEDED.name())
-                .containsValue(1);
+        var values = captor.getValue().getParamNameValuePairs();
+        assertThat(values).containsValue(status).containsValue(failure == null ? 1 : 0);
+        if (failure != null) {
+            assertThat(values).containsValue(failure);
+        }
     }
 
     private static ImageGenTaskEntity task(String status) {

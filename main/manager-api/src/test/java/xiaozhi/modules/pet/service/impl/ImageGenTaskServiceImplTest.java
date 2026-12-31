@@ -31,6 +31,7 @@ import xiaozhi.common.config.AliyunOssProperties;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.utils.SpringContextUtils;
+import xiaozhi.modules.pet.config.ImageGenEvalPolicy;
 import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.config.PetEggAssetsProperties;
@@ -44,6 +45,7 @@ import xiaozhi.modules.pet.service.PetEncounterService;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
 import xiaozhi.modules.wechat.entity.WechatUserEntity;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -124,7 +126,8 @@ class ImageGenTaskServiceImplTest {
         Clock fixedClock = Clock.fixed(Instant.parse("2026-12-17T04:00:00Z"), ZoneId.of("Asia/Shanghai"));
         petEggAssetResolver = eggResolver(true);
         service = new ImageGenTaskServiceImpl(petDao, wechatUserDao, mediaCheckService, ossProperties,
-                imageGenExecutor, callbackCache, new NaturalLessonPolicy(false),
+                imageGenExecutor, callbackCache, new ImageGenEvalPolicy(false, "", 6000, ""),
+                new NaturalLessonPolicy(false),
                 petEncounterService, petEggAssetResolver, transactionManager, fixedClock);
         ReflectionTestUtils.setField(service, "baseDao", taskDao);
         ReflectionTestUtils.setField(service, "dailyLimit", 3);
@@ -458,7 +461,7 @@ class ImageGenTaskServiceImplTest {
         wechatUser.setOpenid("openid-1");
         when(wechatUserDao.selectOne(any())).thenReturn(wechatUser);
         when(mediaCheckService.mediaCheckAsync(anyString(), anyString())).thenAnswer(inv -> {
-            callbackCache.remember("trace-early", true);
+            callbackCache.remember("trace-early", MediaCheckResult.PASS);
             return "trace-early";
         });
         ImageGenTaskEntity running = task(88L, ImageGenTaskStatus.RUNNING.name());
@@ -480,7 +483,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
 
-        service.handleMediaCheckResult("trace-photo-1", true);
+        service.handleMediaCheckResult("trace-photo-1", MediaCheckResult.PASS);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(taskDao).update(isNull(), captor.capture());
@@ -495,7 +498,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
 
-        service.handleMediaCheckResult("trace-photo-1", false);
+        service.handleMediaCheckResult("trace-photo-1", MediaCheckResult.RISKY);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(taskDao).update(isNull(), captor.capture());
@@ -512,7 +515,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(0);
 
-        service.handleMediaCheckResult("trace-photo-1", true);
+        service.handleMediaCheckResult("trace-photo-1", MediaCheckResult.PASS);
 
         verify(imageGenExecutor, never()).generateAsync(any());
     }
@@ -524,7 +527,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(null, task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(0);
 
-        service.handleMediaCheckResult("trace-result-1", true);
+        service.handleMediaCheckResult("trace-result-1", MediaCheckResult.PASS);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(taskDao).update(isNull(), captor.capture());
@@ -538,7 +541,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(null, task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
 
-        service.handleMediaCheckResult("trace-result-1", true);
+        service.handleMediaCheckResult("trace-result-1", MediaCheckResult.PASS);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(taskDao).update(isNull(), captor.capture());
@@ -554,7 +557,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(null, task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(1);
 
-        service.handleMediaCheckResult("trace-result-1", false);
+        service.handleMediaCheckResult("trace-result-1", MediaCheckResult.RISKY);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(taskDao).update(isNull(), captor.capture());
@@ -572,7 +575,7 @@ class ImageGenTaskServiceImplTest {
         when(taskDao.selectOne(any())).thenReturn(null, task);
         when(taskDao.update(isNull(), any(UpdateWrapper.class))).thenReturn(0);
 
-        service.handleMediaCheckResult("trace-result-1", true);
+        service.handleMediaCheckResult("trace-result-1", MediaCheckResult.PASS);
 
         ArgumentCaptor<UpdateWrapper> captor = ArgumentCaptor.forClass(UpdateWrapper.class);
         verify(taskDao).update(isNull(), captor.capture());
@@ -584,10 +587,10 @@ class ImageGenTaskServiceImplTest {
     void handleMediaCheckResult_unmatched_remembered() {
         when(taskDao.selectOne(any())).thenReturn(null, null, null, null);
 
-        service.handleMediaCheckResult("trace-early", true);
-        service.handleMediaCheckResult("trace-early", false);
+        service.handleMediaCheckResult("trace-early", MediaCheckResult.PASS);
+        service.handleMediaCheckResult("trace-early", MediaCheckResult.RISKY);
 
-        assertThat(callbackCache.poll("trace-early")).isTrue();
+        assertThat(callbackCache.poll("trace-early")).isEqualTo(MediaCheckResult.PASS);
         verify(taskDao, never()).update(any(), any());
     }
 
@@ -707,5 +710,31 @@ class ImageGenTaskServiceImplTest {
         task.setStatus(status);
         task.setScene("portrait");
         return task;
+    }
+
+    @Test
+    void evaluationQuotaStillUsesRealPhotoReviewAndExposesFailureOnlyToEvaluator() {
+        ReflectionTestUtils.setField(service, "evalPolicy",
+                new ImageGenEvalPolicy(true, "1001", 6000, "2026-12-18T00:00:00Z"));
+        assertThat(service.evaluationActive(USER_ID)).isTrue();
+        assertThat(service.evaluationActive(1002L)).isFalse();
+        when(petDao.selectOne(any())).thenReturn(pet());
+        when(taskDao.selectCount(any())).thenReturn(3L, 0L);
+        WechatUserEntity user = new WechatUserEntity();
+        user.setOpenid("test-user");
+        when(wechatUserDao.selectOne(any())).thenReturn(user);
+        when(mediaCheckService.mediaCheckAsync(PHOTO_URL, "test-user")).thenReturn("test-trace");
+        assertThat(service.createTask(USER_ID, PET_ID, PHOTO_URL, null, REQUEST_ID).getStatus()).isEqualTo("PENDING");
+        verify(mediaCheckService).mediaCheckAsync(PHOTO_URL, "test-user");
+
+        ImageGenTaskEntity failed = task(71L, "FAILED");
+        failed.setUserId(USER_ID);
+        failed.setFailureCode("MODEL_REJECTED");
+        when(taskDao.selectOne(any())).thenReturn(failed);
+        assertThat(service.getTask(USER_ID, 71L).getFailureCode()).isEqualTo("MODEL_REJECTED");
+        failed.setUserId(1002L);
+        assertThat(service.getTask(1002L, 71L).getFailureCode()).isNull();
+        ReflectionTestUtils.setField(service, "skipMediaCheck", true);
+        assertThat(service.evaluationActive(USER_ID)).isFalse();
     }
 }

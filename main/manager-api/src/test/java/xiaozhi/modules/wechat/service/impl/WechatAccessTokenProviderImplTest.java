@@ -21,6 +21,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -127,6 +129,37 @@ class WechatAccessTokenProviderImplTest {
         assertThatThrownBy(() -> provider.getAccessToken())
                 .isInstanceOf(RenException.class)
                 .hasMessageContaining("未配置");
+    }
+
+    @Test
+    @DisplayName("凭据请求失败时不透传上游异常详情")
+    void stableTokenFailureDoesNotExposeRequest() throws Exception {
+        WechatAccessTokenProviderImpl broken = new WechatAccessTokenProviderImpl(redisUtils) {
+            @Override
+            String httpPost(String url, String jsonBody) {
+                throw new IllegalStateException("test transport details");
+            }
+        };
+        setField(WechatAccessTokenProviderImpl.class, broken, "appid", "test");
+        setField(WechatAccessTokenProviderImpl.class, broken, "secret", "test");
+
+        assertThatThrownBy(broken::getAccessToken)
+                .isInstanceOf(RenException.class)
+                .hasMessage("调用微信access_token接口失败")
+                .hasNoCause();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "malformed-response"})
+    @DisplayName("凭据响应异常不回显原始内容")
+    void invalidTokenResponse(String response) {
+        httpResponseBody = response;
+
+        assertThatThrownBy(provider::getAccessToken)
+                .isInstanceOf(RenException.class)
+                .hasMessageNotContaining("malformed-response")
+                .hasNoCause();
+        verify(redisUtils, never()).set(anyString(), anyString(), anyLong());
     }
 
     @Test

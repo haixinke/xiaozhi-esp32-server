@@ -34,8 +34,10 @@ import xiaozhi.common.exception.RenException;
 import xiaozhi.common.service.impl.BaseServiceImpl;
 import xiaozhi.common.upload.UploadScene;
 import xiaozhi.common.utils.DateUtils;
+import xiaozhi.modules.pet.config.ImageGenEvalPolicy;
 import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
+import xiaozhi.modules.pet.constant.ImageGenFailure;
 import xiaozhi.modules.pet.constant.ImageGenScene;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
@@ -48,6 +50,8 @@ import xiaozhi.modules.pet.vo.ImageGenGalleryVO;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
 import xiaozhi.modules.wechat.entity.WechatUserEntity;
+import xiaozhi.modules.wechat.service.MediaCheckException;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 
 /**
@@ -96,6 +100,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     private final AliyunOssProperties ossProperties;
     private final ImageGenExecutor imageGenExecutor;
     private final ImageGenCallbackCache callbackCache;
+    private final ImageGenEvalPolicy evalPolicy;
     private final NaturalLessonPolicy naturalLessonPolicy;
     private final PetEncounterService petEncounterService;
     private final PetEggAssetResolver eggAssetResolver;
@@ -116,6 +121,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
             AliyunOssProperties ossProperties,
             ImageGenExecutor imageGenExecutor,
             ImageGenCallbackCache callbackCache,
+            ImageGenEvalPolicy evalPolicy,
             NaturalLessonPolicy naturalLessonPolicy,
             PetEncounterService petEncounterService,
             PetEggAssetResolver eggAssetResolver,
@@ -127,6 +133,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         this.ossProperties = ossProperties;
         this.imageGenExecutor = imageGenExecutor;
         this.callbackCache = callbackCache;
+        this.evalPolicy = evalPolicy;
         this.naturalLessonPolicy = naturalLessonPolicy;
         this.petEncounterService = petEncounterService;
         this.eggAssetResolver = eggAssetResolver;
@@ -134,6 +141,16 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         // 账号行锁后需读取最新已提交状态复查幂等与额度，避免可重复读快照滞后
         this.transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    }
+
+    @Override
+    public boolean evaluationActive(Long userId) {
+        return userId != null && evalPolicy.active(userId, clock.instant(), skipMediaCheck);
+    }
+
+    @Override
+    public boolean isSkipMediaCheck() {
+        return skipMediaCheck;
     }
 
     @Override
@@ -162,7 +179,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         ImageGenTaskEntity task = result.task();
         if (skipMediaCheck) {
             // 本地调试旁路：跳过照片审核直接进生成（openid 与 trace_id 均不需要）
-            log.warn("AI生图跳过内容审核（仅限本地调试）userId={}, taskId={}", userId, task.getId());
+            log.warn("AI生图跳过内容审核（仅限本地调试）taskId={}", task.getId());
             imageGenExecutor.generateAsync(task.getId());
             return toVO(task);
         }
@@ -173,8 +190,8 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
             traceId = mediaCheckService.mediaCheckAsync(normalizedPhotoUrl, openidOf(userId));
         } catch (RuntimeException e) {
             ImageGenTaskTransitions.failPending(baseDao, task.getId(),
-                    ImageGenTaskTransitions.CHECK_SUBMIT_FAIL_REASON);
-            log.warn("AI生图照片审核提交失败，任务置失败释放预占 userId={}, taskId={}", userId, task.getId());
+                    ImageGenTaskTransitions.CHECK_SUBMIT_FAIL_REASON, MediaCheckException.classify(e));
+            log.warn("AI生图照片审核提交失败，任务置失败释放预占 taskId={}", task.getId());
             if (e instanceof RenException re && re.getCode() == ErrorCode.IMAGE_GEN_CHECK_SUBMIT_FAILED) {
                 throw e;
             }
@@ -183,7 +200,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
 
         bindPhotoTraceId(task, traceId);
         // 回调早于 trace_id 落库时已在缓存暂存，绑定后立即补处理并通过最新状态返回
-        Boolean early = callbackCache.poll(traceId);
+        MediaCheckResult early = callbackCache.poll(traceId);
         if (early != null) {
             handlePhotoCheckResult(task.getId(), early);
             ImageGenTaskEntity latest = baseDao.selectById(task.getId());
@@ -192,7 +209,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
             }
         }
         task.setPhotoTraceId(traceId);
-        log.info("AI生图任务创建成功 userId={}, taskId={}, scene={}", userId, task.getId(), scene.getCode());
+        log.info("AI生图任务创建成功 taskId={}, scene={}", task.getId(), scene.getCode());
         return toVO(task);
     }
 
@@ -224,7 +241,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         String naturalLessonEggAssetKey = requireSceneAvailable(scene, pet);
 
         QuotaUsage usage = quotaUsage(userId);
-        int limit = dailyLimit;
+        int limit = evalPolicy.limit(userId, scene, clock.instant(), skipMediaCheck, dailyLimit);
         if (usage.occupied() >= limit) {
             // 区分"处理中占满"与"今日成功次数已用完"，错误码保持 10224
             String message = usage.counted() >= limit ? QUOTA_EXHAUSTED_MESSAGE : QUOTA_PROCESSING_MESSAGE;
@@ -465,7 +482,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     }
 
     @Override
-    public void handleMediaCheckResult(String traceId, boolean pass) {
+    public void handleMediaCheckResult(String traceId, MediaCheckResult result) {
         if (StringUtils.isBlank(traceId)) {
             return;
         }
@@ -473,29 +490,29 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         ImageGenTaskEntity byPhoto = baseDao.selectOne(
                 new QueryWrapper<ImageGenTaskEntity>().eq("photo_trace_id", traceId).last("limit 1"));
         if (byPhoto != null) {
-            handlePhotoCheckResult(byPhoto.getId(), pass);
+            handlePhotoCheckResult(byPhoto.getId(), result);
             return;
         }
         // 再按结果图审核 trace 路由
         ImageGenTaskEntity byResult = baseDao.selectOne(
                 new QueryWrapper<ImageGenTaskEntity>().eq("result_trace_id", traceId).last("limit 1"));
         if (byResult != null) {
-            handleResultCheckResult(byResult.getId(), pass);
+            handleResultCheckResult(byResult.getId(), result);
             return;
         }
         // 回调先于 trace_id 落库（或查询与绑定并发交错）：先暂存，再复查一次；
         // 若绑定已完成则取回暂存结果立即处理，否则由绑定方在 poll 时补处理。
-        callbackCache.remember(traceId, pass);
+        callbackCache.remember(traceId, result);
         ImageGenTaskEntity retryPhoto = baseDao.selectOne(
                 new QueryWrapper<ImageGenTaskEntity>().eq("photo_trace_id", traceId).last("limit 1"));
-        Boolean stored = retryPhoto != null ? callbackCache.poll(traceId) : null;
+        MediaCheckResult stored = retryPhoto != null ? callbackCache.poll(traceId) : null;
         if (retryPhoto != null && stored != null) {
             handlePhotoCheckResult(retryPhoto.getId(), stored);
             return;
         }
         ImageGenTaskEntity retryResult = baseDao.selectOne(
                 new QueryWrapper<ImageGenTaskEntity>().eq("result_trace_id", traceId).last("limit 1"));
-        Boolean storedResult = retryResult != null ? callbackCache.poll(traceId) : null;
+        MediaCheckResult storedResult = retryResult != null ? callbackCache.poll(traceId) : null;
         if (retryResult != null && storedResult != null) {
             handleResultCheckResult(retryResult.getId(), storedResult);
             return;
@@ -504,32 +521,32 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     }
 
     /**
-     * 照片审核结论：通过→RUNNING 并触发生成；驳回→FAILED（不计配额）。
+     * 照片审核结论：通过→RUNNING 并触发生成；其余→FAILED（不计配额）。
      * 条件更新保证幂等：微信重推或状态已迁移时受影响行数为 0，直接跳过。
      */
-    private void handlePhotoCheckResult(Long taskId, boolean pass) {
-        int rows = ImageGenTaskTransitions.applyPhotoCheck(baseDao, taskId, pass);
+    private void handlePhotoCheckResult(Long taskId, MediaCheckResult result) {
+        int rows = ImageGenTaskTransitions.applyPhotoCheck(baseDao, taskId, result);
         if (rows == 0) {
-            log.info("照片审核回调幂等跳过 taskId={}, pass={}", taskId, pass);
+            log.info("照片审核回调幂等跳过 taskId={}, result={}", taskId, result);
             return;
         }
-        if (pass) {
+        if (result == MediaCheckResult.PASS) {
             imageGenExecutor.generateAsync(taskId);
         } else {
-            log.info("AI生图照片审核驳回 taskId={}", taskId);
+            log.info("AI生图照片审核结束 result={} taskId={}", result, taskId);
         }
     }
 
     /**
-     * 结果图审核结论：通过→SUCCEEDED 且计入配额；驳回→FAILED。
+     * 结果图审核结论：通过→SUCCEEDED 且计入配额；其余→FAILED。
      */
-    private void handleResultCheckResult(Long taskId, boolean pass) {
-        int rows = ImageGenTaskTransitions.applyResultCheck(baseDao, taskId, pass);
+    private void handleResultCheckResult(Long taskId, MediaCheckResult result) {
+        int rows = ImageGenTaskTransitions.applyResultCheck(baseDao, taskId, result);
         if (rows == 0) {
             log.info("结果图审核回调幂等跳过 taskId={}", taskId);
             return;
         }
-        log.info("AI生图结果图审核{} taskId={}", pass ? "通过" : "驳回", taskId);
+        log.info("AI生图结果图审核结束 result={} taskId={}", result, taskId);
     }
 
     @Override
@@ -543,6 +560,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
                 .lt("create_date", cutoff)
                 .set("status", ImageGenTaskStatus.FAILED.name())
                 .set("fail_reason", "任务超时未完成")
+                .set("failure_code", ImageGenFailure.TIMEOUT.name())
                 .set("counted", 0));
         if (rows > 0) {
             log.info("AI生图超时任务清理完成 count={}", rows);
@@ -608,7 +626,7 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
     /** 未知原型兜底用玉兔（与收藏卡参考图未知原型不用图的策略不同：本功能必须有参考图） */
     private static final String PROTOTYPE_DEFAULT = PROTOTYPE_RABBIT;
 
-    private static ImageGenTaskVO toVO(ImageGenTaskEntity task) {
+    private ImageGenTaskVO toVO(ImageGenTaskEntity task) {
         ImageGenTaskVO vo = new ImageGenTaskVO();
         vo.setTaskId(String.valueOf(task.getId()));
         vo.setScene(StringUtils.isBlank(task.getScene()) ? ImageGenScene.DEFAULT_CODE : task.getScene());
@@ -621,6 +639,10 @@ public class ImageGenTaskServiceImpl extends BaseServiceImpl<ImageGenTaskDao, Im
         }
         if (ImageGenTaskStatus.FAILED.name().equals(task.getStatus())) {
             vo.setFailReason(task.getFailReason());
+            if (ImageGenScene.DEFAULT_CODE.equals(vo.getScene())
+                    && (skipMediaCheck || evaluationActive(task.getUserId()))) {
+                vo.setFailureCode(task.getFailureCode());
+            }
         }
         return vo;
     }

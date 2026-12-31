@@ -55,6 +55,9 @@ public class ImageGenTaskEntity {
     @Schema(description = "用户可读失败原因")
     private String failReason;
 
+    @Schema(description = "评测用失败分类，历史任务可为空")
+    private String failureCode;
+
     @Schema(description = "照片mediaCheckAsync的trace_id")
     private String photoTraceId;
 

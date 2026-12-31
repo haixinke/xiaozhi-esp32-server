@@ -21,6 +21,7 @@ import xiaozhi.modules.pet.service.ImageGenTaskService;
 import xiaozhi.modules.pet.vo.ImageGenGalleryVO;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 import xiaozhi.modules.security.user.SecurityUser;
+import xiaozhi.modules.wechat.config.WechatMsgPushProperties;
 
 /**
  * 宠物AI生图控制器。
@@ -35,6 +36,21 @@ import xiaozhi.modules.security.user.SecurityUser;
 public class ImageGenController {
 
     private final ImageGenTaskService imageGenTaskService;
+    private final WechatMsgPushProperties msgPush;
+
+    /** 批测前校验当前登录账号，避免错误账号或未启用审核时上传题卡。 */
+    @GetMapping("/evaluation")
+    @Operation(summary = "查询当前账号能否执行写真评测")
+    @RequiresPermissions("sys:role:normal")
+    public Result<Boolean> evaluation() {
+        return new Result<Boolean>().ok(canEvaluate(SecurityUser.getUserId()));
+    }
+
+    private boolean canEvaluate(Long userId) {
+        // 本地调试（跳过微信审核）时放宽 msgpush 与评测有效期限制，仅要求账号已登录
+        return imageGenTaskService.isSkipMediaCheck()
+                || msgPush.isConfigured() && imageGenTaskService.evaluationActive(userId);
+    }
 
     @PostMapping("/tasks")
     @Operation(summary = "创建AI生图任务")
@@ -43,6 +59,9 @@ public class ImageGenController {
         Long userId = SecurityUser.getUserId();
         if (userId == null) {
             throw new RenException(ErrorCode.USER_NOT_LOGIN);
+        }
+        if (dto.isEvaluation() && !canEvaluate(userId)) {
+            throw new RenException(ErrorCode.IMAGE_GEN_SCENE_UNAVAILABLE);
         }
         return new Result<ImageGenTaskVO>().ok(imageGenTaskService.createTask(
                 userId, dto.getPetId(), dto.getPhotoUrl(), dto.getScene(), dto.getRequestId()));

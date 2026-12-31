@@ -53,6 +53,7 @@ import xiaozhi.common.config.AliyunOssProperties;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.support.MessageSourceMockSupport;
+import xiaozhi.modules.pet.config.ImageGenEvalPolicy;
 import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.config.PetEggAssetResolver;
 import xiaozhi.modules.pet.config.PetEggAssetsProperties;
@@ -65,6 +66,7 @@ import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.vo.ImageGenTaskVO;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
 import xiaozhi.modules.wechat.entity.WechatUserEntity;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 
 /**
@@ -187,11 +189,37 @@ class ImageGenTaskTransactionIntegrationTest {
         AliyunOssProperties ossProperties = new AliyunOssProperties();
         ossProperties.setPublicUrl(OSS_BASE);
         service = new ImageGenTaskServiceImpl(petDao, wechatUserDao, mediaCheckService, ossProperties,
-                imageGenExecutor, new ImageGenCallbackCache(), new NaturalLessonPolicy(false),
+                imageGenExecutor, new ImageGenCallbackCache(), new ImageGenEvalPolicy(false, "", 6000, ""),
+                new NaturalLessonPolicy(false),
                 petEncounterService, petEggAssetResolver, transactionManager, clock);
         ReflectionTestUtils.setField(service, "baseDao", taskDao);
         ReflectionTestUtils.setField(service, "dailyLimit", 3);
         ReflectionTestUtils.setField(service, "naturalLessonPolicy", new NaturalLessonPolicy(false));
+    }
+
+    @Test
+    @DisplayName("评测第四张仍经真实事务预占，回调异常可查，过期后仅能重放旧任务")
+    void limitedTimeEvaluation() {
+        ReflectionTestUtils.setField(service, "evalPolicy",
+                new ImageGenEvalPolicy(true, String.valueOf(USER_ID), 6000, "2026-12-17T04:10:00Z"));
+        for (int i = 0; i < 3; i++) {
+            service.createTask(USER_ID, PET_ID, PHOTO_URL, null, UUID.randomUUID().toString());
+        }
+        String request = UUID.randomUUID().toString();
+        var fourth = service.createTask(USER_ID, PET_ID, PHOTO_URL, null, request);
+        Long id = Long.valueOf(fourth.getTaskId());
+        assertThat(fourth.getStatus()).isEqualTo("PENDING");
+        service.handleMediaCheckResult(taskDao.selectById(id).getPhotoTraceId(), MediaCheckResult.ERROR);
+        assertThat(service.getTask(USER_ID, id).getFailureCode()).isEqualTo("CHECK_ERROR");
+        clock.current = Instant.parse("2026-12-17T04:10:00Z");
+        assertThat(service.evaluationActive(USER_ID)).isFalse();
+        assertThat(service.getTask(USER_ID, id).getFailureCode()).isNull();
+        assertThat(service.createTask(USER_ID, PET_ID, PHOTO_URL, null, request).getTaskId())
+                .isEqualTo(fourth.getTaskId());
+        assertThatThrownBy(() -> service.createTask(USER_ID, PET_ID, PHOTO_URL, null, UUID.randomUUID().toString()))
+                .isInstanceOfSatisfying(RenException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(ErrorCode.IMAGE_GEN_QUOTA_EXCEEDED));
+        verify(mediaCheckService, org.mockito.Mockito.times(4)).mediaCheckAsync(anyString(), anyString());
     }
 
     private void enableNaturalLesson() {
@@ -372,8 +400,8 @@ class ImageGenTaskTransactionIntegrationTest {
         assertThat(photoTrace).isNotBlank();
 
         // 重复照片通过回调：仅一次迁移 RUNNING 并仅触发一次生成
-        service.handleMediaCheckResult(photoTrace, true);
-        service.handleMediaCheckResult(photoTrace, true);
+        service.handleMediaCheckResult(photoTrace, MediaCheckResult.PASS);
+        service.handleMediaCheckResult(photoTrace, MediaCheckResult.PASS);
         assertThat(taskDao.selectById(taskId).getStatus()).isEqualTo(ImageGenTaskStatus.RUNNING.name());
         verify(imageGenExecutor, org.mockito.Mockito.times(1)).generateAsync(taskId);
 
@@ -381,16 +409,16 @@ class ImageGenTaskTransactionIntegrationTest {
         jdbc.update("UPDATE ai_image_task SET status = 'REVIEWING', result_url = ?, result_trace_id = ? WHERE id = ?",
                 OSS_BASE + "/ai-gen/" + USER_ID + "/" + taskId + ".png", "trace-result-nl", taskId);
         // 乱序/迟到：把照片通过回调再次重推不影响 REVIEWING
-        service.handleMediaCheckResult(photoTrace, true);
+        service.handleMediaCheckResult(photoTrace, MediaCheckResult.PASS);
         assertThat(taskDao.selectById(taskId).getStatus()).isEqualTo(ImageGenTaskStatus.REVIEWING.name());
         // 结果审核通过：SUCCEEDED + counted=1，重复通过不重复计次
-        service.handleMediaCheckResult("trace-result-nl", true);
-        service.handleMediaCheckResult("trace-result-nl", true);
+        service.handleMediaCheckResult("trace-result-nl", MediaCheckResult.PASS);
+        service.handleMediaCheckResult("trace-result-nl", MediaCheckResult.PASS);
         ImageGenTaskEntity succeeded = taskDao.selectById(taskId);
         assertThat(succeeded.getStatus()).isEqualTo(ImageGenTaskStatus.SUCCEEDED.name());
         assertThat(succeeded.getCounted()).isEqualTo(1);
         // 终态后迟到驳回不改变结果
-        service.handleMediaCheckResult("trace-result-nl", false);
+        service.handleMediaCheckResult("trace-result-nl", MediaCheckResult.RISKY);
         assertThat(taskDao.selectById(taskId).getStatus()).isEqualTo(ImageGenTaskStatus.SUCCEEDED.name());
         assertThat(taskDao.selectById(taskId).getCounted()).isEqualTo(1);
         assertThat(service.getTask(USER_ID, taskId).getResultUrl()).isNotBlank();
@@ -416,9 +444,9 @@ class ImageGenTaskTransactionIntegrationTest {
                 UUID.randomUUID().toString());
         Long taskId = Long.valueOf(vo.getTaskId());
         ImageGenTaskEntity pending = taskDao.selectById(taskId);
-        service.handleMediaCheckResult(pending.getPhotoTraceId(), true);
+        service.handleMediaCheckResult(pending.getPhotoTraceId(), MediaCheckResult.PASS);
         jdbc.update("UPDATE ai_image_task SET status = 'REVIEWING', result_url = 'r', result_trace_id = 'trace-res-reject' WHERE id = ?", taskId);
-        service.handleMediaCheckResult("trace-res-reject", false);
+        service.handleMediaCheckResult("trace-res-reject", MediaCheckResult.RISKY);
         ImageGenTaskEntity failed = taskDao.selectById(taskId);
         assertThat(failed.getStatus()).isEqualTo(ImageGenTaskStatus.FAILED.name());
         assertThat(failed.getCounted()).isZero();
@@ -453,7 +481,7 @@ class ImageGenTaskTransactionIntegrationTest {
         Long firstId = Long.valueOf(first.getTaskId());
         // 照片审核驳回：置 FAILED 且不计次
         jdbc.update("UPDATE ai_image_task SET photo_trace_id = 'trace-photo-reject' WHERE id = ?", firstId);
-        service.handleMediaCheckResult("trace-photo-reject", false);
+        service.handleMediaCheckResult("trace-photo-reject", MediaCheckResult.RISKY);
         ImageGenTaskEntity rejected = taskDao.selectById(firstId);
         assertThat(rejected.getStatus()).isEqualTo(ImageGenTaskStatus.FAILED.name());
         assertThat(rejected.getCounted()).isZero();
@@ -563,7 +591,7 @@ class ImageGenTaskTransactionIntegrationTest {
         clock.current = Instant.parse("2026-12-17T16:01:00Z");
         jdbc.update("UPDATE ai_image_task SET status = 'REVIEWING', result_url = 'r', "
                 + "result_trace_id = 'trace-result-day1' WHERE id = ?", day1Id);
-        service.handleMediaCheckResult("trace-result-day1", true);
+        service.handleMediaCheckResult("trace-result-day1", MediaCheckResult.PASS);
         ImageGenTaskEntity day1 = taskDao.selectById(day1Id);
         assertThat(day1.getStatus()).isEqualTo(ImageGenTaskStatus.SUCCEEDED.name());
         assertThat(day1.getCounted()).isEqualTo(1);

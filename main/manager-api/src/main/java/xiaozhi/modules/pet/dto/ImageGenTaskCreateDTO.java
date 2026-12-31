@@ -24,4 +24,7 @@ public class ImageGenTaskCreateDTO {
 
     @Schema(description = "幂等请求标识（UUID，可选；同次生成的超时/重试复用同一值）")
     private String requestId;
+
+    @Schema(description = "批测客户端要求评测资格有效，普通小程序请求省略")
+    private boolean evaluation;
 }

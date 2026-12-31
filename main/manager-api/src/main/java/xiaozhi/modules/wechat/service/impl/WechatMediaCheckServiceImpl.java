@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
+import xiaozhi.modules.wechat.service.MediaCheckException;
 import xiaozhi.modules.wechat.service.WechatAccessTokenProvider;
 import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 
@@ -53,7 +54,7 @@ public class WechatMediaCheckServiceImpl implements WechatMediaCheckService {
         try {
             respBody = httpPost(MEDIA_CHECK_ASYNC_URL + "?access_token=" + accessToken, body.toString());
         } catch (Exception e) {
-            log.error("调用微信mediaCheckAsync失败", e);
+            log.error("调用微信mediaCheckAsync失败 type={}", e.getClass().getSimpleName());
             throw new RenException(ErrorCode.IMAGE_GEN_CHECK_SUBMIT_FAILED);
         }
 
@@ -63,9 +64,12 @@ public class WechatMediaCheckServiceImpl implements WechatMediaCheckService {
             }
             JSONObject json = JSONUtil.parseObj(respBody);
             Integer errcode = json.getInt("errcode");
-            if (errcode == null || errcode != 0) {
-                log.warn("mediaCheckAsync提交失败 errcode={}, errmsg={}", errcode, json.getStr("errmsg"));
+            if (errcode == null) {
                 throw new RenException(ErrorCode.IMAGE_GEN_CHECK_SUBMIT_FAILED);
+            }
+            if (errcode != 0) {
+                log.warn("mediaCheckAsync提交失败 errcode={}", errcode);
+                throw new MediaCheckException(errcode);
             }
             String traceId = json.getStr("trace_id");
             if (StringUtils.isBlank(traceId)) {
@@ -75,7 +79,7 @@ public class WechatMediaCheckServiceImpl implements WechatMediaCheckService {
         } catch (RenException e) {
             throw e;
         } catch (Exception e) {
-            log.error("解析mediaCheckAsync响应失败", e);
+            log.error("解析mediaCheckAsync响应失败 type={}", e.getClass().getSimpleName());
             throw new RenException(ErrorCode.IMAGE_GEN_CHECK_SUBMIT_FAILED);
         }
     }

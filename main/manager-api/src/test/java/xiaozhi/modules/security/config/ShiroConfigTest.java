@@ -23,6 +23,16 @@ import xiaozhi.modules.sys.service.SysParamsService;
 class ShiroConfigTest {
 
     @Test
+    void evaluationPreflightUsesAuthenticatedUser() {
+        var factory = new ShiroConfig().shirFilter(mock(SecurityManager.class), mock(SysParamsService.class));
+        var matcher = new org.springframework.util.AntPathMatcher();
+        var filter = factory.getFilterChainDefinitionMap().entrySet().stream()
+                .filter(entry -> matcher.match(entry.getKey(), "/pet/image-gen/evaluation"))
+                .findFirst().orElseThrow();
+        assertEquals("oauth2", filter.getValue());
+    }
+
+    @Test
     void shiroFilterFactoryUsesCurrentSignatureAndStaysABeanPostProcessor() throws Exception {
         // 现行实现为实例 @Bean 工厂（非 static），签名以 SecurityManager 接口声明
         Method lifecycleFactory = ShiroConfig.class.getDeclaredMethod("lifecycleBeanPostProcessor");

@@ -62,10 +62,10 @@ public class ImageUploadService {
             ossService.upload(ossKey, file.getBytes(), CannedAccessControlList.PublicRead);
         } catch (IOException e) {
             // file.getBytes() 读取本地临时文件失败，按上传失败处理
-            log.error("图片上传读取失败 userId={}, ossKey={}", userId, ossKey, e);
+            log.error("图片上传读取失败 type={}", e.getClass().getSimpleName());
             throw new RenException(ErrorCode.OSS_UPLOAD_FILE_ERROR);
         } catch (Exception e) {
-            log.error("图片上传OSS失败 userId={}, ossKey={}", userId, ossKey, e);
+            log.error("图片上传OSS失败 type={}", e.getClass().getSimpleName());
             throw new RenException(ErrorCode.OSS_UPLOAD_FILE_ERROR);
         }
         return ossService.buildPublicUrl(ossKey);

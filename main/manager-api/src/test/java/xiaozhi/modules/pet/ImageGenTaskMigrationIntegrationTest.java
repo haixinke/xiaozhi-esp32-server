@@ -39,6 +39,7 @@ class ImageGenTaskMigrationIntegrationTest {
         assertThat(scene.get("COLUMN_DEFAULT")).isEqualTo("portrait");
         assertThat(column(jdbc, "request_id").get("IS_NULLABLE")).isEqualTo("YES");
         assertThat(column(jdbc, "template_version").get("IS_NULLABLE")).isEqualTo("YES");
+        assertThat(column(jdbc, "failure_code").get("IS_NULLABLE")).isEqualTo("YES");
         assertThat(indexNames(jdbc)).contains("uk_image_task_user_request", "idx_user_create", "idx_photo_trace",
                 "idx_result_trace", "idx_status_create");
 
@@ -61,13 +62,15 @@ class ImageGenTaskMigrationIntegrationTest {
         jdbc.update("INSERT INTO ai_image_task (id, user_id, pet_id, photo_url, ip_image_url, caption, status, "
                 + "create_date) VALUES (11, 1001, 'pet-1', 'p2', 'ip', '', 'PENDING', '2026-12-01 11:00:00')");
 
-        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/202612171002.sql")).execute(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("db/changelog/202612171002.sql"),
+                new ClassPathResource("db/changelog/202612291600.sql")).execute(dataSource);
 
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, scene, request_id, template_version, status, counted FROM ai_image_task ORDER BY id");
+                "SELECT id, scene, request_id, template_version, failure_code, status, counted FROM ai_image_task ORDER BY id");
         assertThat(rows).hasSize(2);
         assertThat(rows).allSatisfy(row -> {
             assertThat(row.get("scene")).isEqualTo("portrait");
+            assertThat(row.get("failure_code")).isNull();
             assertThat(row.get("request_id")).isNull();
             assertThat(row.get("template_version")).isNull();
         });

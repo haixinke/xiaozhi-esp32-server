@@ -7,6 +7,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
+import xiaozhi.modules.wechat.service.MediaCheckResult;
+
 /**
  * 微信审核回调早到暂存缓存。
  *
@@ -35,7 +37,7 @@ public class ImageGenCallbackCache {
     /**
      * 暂存尚未匹配到任务的审核回调。同一 trace_id 已有未过期记录时保留先到结论。
      */
-    public void remember(String traceId, boolean pass) {
+    public void remember(String traceId, MediaCheckResult result) {
         if (StringUtils.isBlank(traceId)) {
             return;
         }
@@ -45,16 +47,16 @@ public class ImageGenCallbackCache {
             if (existing != null && existing.expireAt >= now) {
                 return existing;
             }
-            return new Entry(pass, now + ttlMs);
+            return new Entry(result, now + ttlMs);
         });
     }
 
     /**
      * 取出并移除暂存的审核回调。
      *
-     * @return 未过期时返回审核是否通过；没有暂存或已过期返回 null
+     * @return 未过期时返回审核结论或技术异常；没有暂存或已过期返回 null
      */
-    public Boolean poll(String traceId) {
+    public MediaCheckResult poll(String traceId) {
         if (StringUtils.isBlank(traceId)) {
             return null;
         }
@@ -62,7 +64,7 @@ public class ImageGenCallbackCache {
         if (entry == null || entry.expireAt < System.currentTimeMillis()) {
             return null;
         }
-        return entry.pass;
+        return entry.result;
     }
 
     private void purgeExpired(long now) {
@@ -78,6 +80,6 @@ public class ImageGenCallbackCache {
         }
     }
 
-    private record Entry(boolean pass, long expireAt) {
+    private record Entry(MediaCheckResult result, long expireAt) {
     }
 }

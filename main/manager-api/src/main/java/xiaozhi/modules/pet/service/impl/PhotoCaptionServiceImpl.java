@@ -107,13 +107,13 @@ public class PhotoCaptionServiceImpl implements PhotoCaptionService {
             try {
                 raw = llmService.generateText(prompt);
             } catch (Exception e) {
-                log.warn("LLM写真文案生成异常 attempt={}", attempt, e);
+                log.warn("LLM写真文案生成异常 attempt={}, type={}", attempt, e.getClass().getSimpleName());
             }
             String caption = sanitize(raw);
             if (isValid(caption)) {
                 return caption;
             }
-            log.warn("LLM写真文案不合规 attempt={}, raw={}", attempt, raw);
+            log.warn("LLM写真文案不合规 attempt={}", attempt);
         }
         return drawFromPool(prototype);
     }

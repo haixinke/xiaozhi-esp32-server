@@ -60,8 +60,8 @@ public class WechatAccessTokenProviderImpl implements WechatAccessTokenProvider 
         try {
             respBody = httpPost(STABLE_TOKEN_URL, body.toString());
         } catch (Exception e) {
-            log.error("调用微信stable_token失败", e);
-            throw new RenException("调用微信access_token接口失败: " + e.getMessage());
+            log.error("调用微信stable_token失败 type={}", e.getClass().getSimpleName());
+            throw new RenException("调用微信access_token接口失败");
         }
 
         try {
@@ -71,7 +71,7 @@ public class WechatAccessTokenProviderImpl implements WechatAccessTokenProvider 
             JSONObject json = JSONUtil.parseObj(respBody);
             Integer errcode = json.getInt("errcode");
             if (errcode != null && errcode != 0) {
-                log.warn("获取微信access_token失败 errcode={}, errmsg={}", errcode, json.getStr("errmsg"));
+                log.warn("获取微信access_token失败 errcode={}", errcode);
                 throw new RenException("获取微信access_token失败");
             }
             String accessToken = json.getStr("access_token");
@@ -85,7 +85,7 @@ public class WechatAccessTokenProviderImpl implements WechatAccessTokenProvider 
         } catch (RenException e) {
             throw e;
         } catch (Exception e) {
-            log.error("解析微信access_token响应失败", e);
+            log.error("解析微信access_token响应失败 type={}", e.getClass().getSimpleName());
             throw new RenException("解析微信access_token响应失败");
         }
     }

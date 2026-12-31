@@ -18,6 +18,7 @@ import org.springframework.web.client.RestTemplate;
 import com.aliyun.oss.model.CannedAccessControlList;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
+import com.volcengine.ark.runtime.exception.ArkHttpException;
 import com.volcengine.ark.runtime.model.images.generation.GenerateImagesRequest;
 import com.volcengine.ark.runtime.model.images.generation.ImagesResponse;
 import com.volcengine.ark.runtime.model.images.generation.ResponseFormat;
@@ -26,6 +27,7 @@ import com.volcengine.ark.runtime.service.ArkService;
 import lombok.extern.slf4j.Slf4j;
 import xiaozhi.common.oss.OssService;
 import xiaozhi.modules.pet.config.SeedreamProperties;
+import xiaozhi.modules.pet.constant.ImageGenFailure;
 import xiaozhi.modules.pet.constant.ImageGenScene;
 import xiaozhi.modules.pet.constant.ImageGenTaskStatus;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
@@ -35,6 +37,7 @@ import xiaozhi.modules.pet.entity.PetEntity;
 import xiaozhi.modules.pet.service.PhotoCaptionService;
 import xiaozhi.modules.wechat.dao.WechatUserDao;
 import xiaozhi.modules.wechat.entity.WechatUserEntity;
+import xiaozhi.modules.wechat.service.MediaCheckException;
 import xiaozhi.modules.wechat.service.WechatMediaCheckService;
 
 /**
@@ -123,10 +126,11 @@ public class ImageGenExecutor {
 
         ArkService arkService = arkServiceProvider.getIfAvailable();
         if (arkService == null || !seedreamProperties.isConfigured() || !ossService.isEnabled()) {
-            failTask(taskId, "生成服务暂不可用，请稍后再试");
+            failTask(taskId, "生成服务暂不可用，请稍后再试", ImageGenFailure.MODEL_ERROR);
             return;
         }
 
+        String resultUrl;
         try {
             String caption = generateAndStoreCaption(task);
             if (caption == null) {
@@ -137,18 +141,17 @@ public class ImageGenExecutor {
 
             String generatedUrl = callSeedream(arkService, task);
             if (StringUtils.isBlank(generatedUrl)) {
-                failTask(taskId, "生成失败，请重试");
                 return;
             }
             byte[] imageBytes = downloadImage(generatedUrl);
             if (imageBytes == null || imageBytes.length == 0) {
-                failTask(taskId, "生成失败，请重试");
+                failTask(taskId, "生成失败，请重试", ImageGenFailure.MODEL_ERROR);
                 return;
             }
 
             String ossKey = "ai-gen/" + task.getUserId() + "/" + task.getId() + ".png";
             ossService.upload(ossKey, imageBytes, CannedAccessControlList.PublicRead);
-            String resultUrl = ossService.buildPublicUrl(ossKey);
+            resultUrl = ossService.buildPublicUrl(ossKey);
 
             if (skipMediaCheck) {
                 // 本地调试旁路：跳过结果图审核，直接成功并计次
@@ -163,10 +166,17 @@ public class ImageGenExecutor {
                 }
                 return;
             }
+        } catch (Exception e) {
+            // 不记录供应商的异常消息、签名下载地址及上游请求参数。
+            log.error("AI生图执行异常 taskId={}, type={}", taskId, e.getClass().getSimpleName());
+            failTask(taskId, "生成失败，请重试", ImageGenFailure.MODEL_ERROR);
+            return;
+        }
 
+        try {
             String openid = openidOf(task.getUserId());
             if (openid == null) {
-                failTask(taskId, "生成失败，请重试");
+                failTask(taskId, "生成失败，请重试", ImageGenFailure.CHECK_ERROR);
                 return;
             }
             String resultTraceId = mediaCheckService.mediaCheckAsync(resultUrl, openid);
@@ -183,17 +193,16 @@ public class ImageGenExecutor {
                 return;
             }
             // 结果图审核回调可能先于 result_trace_id 落库到达：从缓存取回并补处理
-            Boolean early = callbackCache.poll(resultTraceId);
+            var early = callbackCache.poll(resultTraceId);
             if (early != null) {
                 int applied = ImageGenTaskTransitions.applyResultCheck(imageGenTaskDao, taskId, early);
                 if (applied > 0) {
-                    log.info("AI生图结果图审核{} taskId={}", early ? "通过" : "驳回", taskId);
+                    log.info("AI生图结果图审核 taskId={}, result={}", taskId, early);
                 }
             }
             log.info("AI生图生成完成待审核 taskId={}", taskId);
         } catch (Exception e) {
-            log.error("AI生图执行异常 taskId={}", taskId, e);
-            failTask(taskId, "生成失败，请重试");
+            failTask(taskId, "生成失败，请重试", MediaCheckException.classify(e));
         }
     }
 
@@ -236,12 +245,38 @@ public class ImageGenExecutor {
                 .size(seedreamProperties.getSize())
                 .watermark(seedreamProperties.isWatermark())
                 .build();
-        ImagesResponse response = arkService.generateImages(request);
-        if (response == null || response.getData() == null || response.getData().isEmpty()) {
-            log.warn("Seedream 响应为空 taskId={}", task.getId());
+        ImagesResponse response;
+        try {
+            response = arkService.generateImages(request);
+        } catch (ArkHttpException error) {
+            failTask(task.getId(), "生成失败，请重试", modelFailure(error.code));
             return null;
         }
-        return response.getData().get(0).getUrl();
+        if (response != null && response.getError() != null) {
+            failTask(task.getId(), "生成失败，请重试", modelFailure(response.getError().getCode()));
+            return null;
+        }
+        if (response == null || response.getData() == null || response.getData().isEmpty()
+                || response.getData().getFirst() == null || StringUtils.isBlank(response.getData().getFirst().getUrl())) {
+            failTask(task.getId(), "生成失败，请重试", ImageGenFailure.MODEL_ERROR);
+            return null;
+        }
+        return response.getData().getFirst().getUrl();
+    }
+
+    /** 仅接受方舟文档列明的文字、图片安全拒绝码。未知错误和审核服务异常归入技术失败。 */
+    private static ImageGenFailure modelFailure(String code) {
+        // https://docs.volcengine.com/docs/ark/error-codes?lang=zh
+        return switch (code) {
+            case "SensitiveContentDetected", "SensitiveContentDetected.SevereViolation",
+                    "SensitiveContentDetected.Violence", "InputTextSensitiveContentDetected",
+                    "InputTextSensitiveContentDetected.PolicyViolation", "OutputTextSensitiveContentDetected",
+                    "InputImageSensitiveContentDetected", "InputImageSensitiveContentDetected.PolicyViolation",
+                    "InputImageSensitiveContentDetected.PrivacyInformation", "OutputImageSensitiveContentDetected",
+                    "OutputImageSensitiveContentDetected.PolicyViolation", "OutputImageSensitiveContentDetected.DeepFake"
+                    -> ImageGenFailure.MODEL_REJECTED;
+            case null, default -> ImageGenFailure.MODEL_ERROR;
+        };
     }
 
     private static boolean isNaturalLesson(ImageGenTaskEntity task) {
@@ -264,23 +299,24 @@ public class ImageGenExecutor {
         WechatUserEntity wechatUser = wechatUserDao.selectOne(
                 new QueryWrapper<WechatUserEntity>().eq("user_id", userId).last("limit 1"));
         if (wechatUser == null || StringUtils.isBlank(wechatUser.getOpenid())) {
-            log.warn("AI生图用户无openid userId={}", userId);
+            log.warn("AI生图用户未绑定微信");
             return null;
         }
         return wechatUser.getOpenid();
     }
 
     /** 条件更新为 FAILED：仅在非终态时生效，避免覆盖并发回调的结果，并释放当日预占 */
-    private void failTask(Long taskId, String failReason) {
+    private void failTask(Long taskId, String failReason, ImageGenFailure failure) {
         int rows = imageGenTaskDao.update(null, new UpdateWrapper<ImageGenTaskEntity>()
                 .eq("id", taskId)
                 .in("status", ImageGenTaskStatus.PENDING.name(), ImageGenTaskStatus.RUNNING.name(),
                         ImageGenTaskStatus.REVIEWING.name())
                 .set("status", ImageGenTaskStatus.FAILED.name())
                 .set("fail_reason", failReason)
+                .set("failure_code", failure.name())
                 .set("counted", 0));
         if (rows > 0) {
-            log.info("AI生图任务失败 taskId={}, reason={}", taskId, failReason);
+            log.info("AI生图任务失败 taskId={}, failure={}", taskId, failure);
         }
     }
 }

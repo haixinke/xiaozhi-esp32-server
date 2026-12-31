@@ -33,6 +33,7 @@ import xiaozhi.common.config.AliyunOssProperties;
 import xiaozhi.common.exception.ErrorCode;
 import xiaozhi.common.exception.RenException;
 import xiaozhi.common.utils.SpringContextUtils;
+import xiaozhi.modules.pet.config.ImageGenEvalPolicy;
 import xiaozhi.modules.pet.config.NaturalLessonPolicy;
 import xiaozhi.modules.pet.dao.ImageGenTaskDao;
 import xiaozhi.modules.pet.dao.PetDao;
@@ -86,7 +87,8 @@ class ImageGenTaskServiceImplGalleryTest {
         org.springframework.transaction.PlatformTransactionManager txManager =
                 mock(org.springframework.transaction.PlatformTransactionManager.class);
         service = new ImageGenTaskServiceImpl(petDao, wechatUserDao, mediaCheckService, ossProperties,
-                imageGenExecutor, new ImageGenCallbackCache(), new NaturalLessonPolicy(false),
+                imageGenExecutor, new ImageGenCallbackCache(), new ImageGenEvalPolicy(false, "", 6000, ""),
+                new NaturalLessonPolicy(false),
                 null, null, txManager,
                 java.time.Clock.fixed(java.time.Instant.parse("2026-12-17T04:00:00Z"),
                         java.time.ZoneId.of("Asia/Shanghai")));

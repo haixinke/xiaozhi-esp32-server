@@ -25,6 +25,7 @@ import me.chanjar.weixin.mp.config.impl.WxMpDefaultConfigImpl;
 import me.chanjar.weixin.mp.util.crypto.WxMpCryptUtil;
 import xiaozhi.modules.pet.service.ImageGenTaskService;
 import xiaozhi.modules.wechat.config.WechatMsgPushProperties;
+import xiaozhi.modules.wechat.service.MediaCheckResult;
 
 /**
  * 微信小程序「消息推送」回调端点（mp 后台「开发管理-消息推送」配置）。
@@ -103,14 +104,13 @@ public class WechatMsgCallbackController {
             }
 
             String traceId = xpath(doc, "/xml/trace_id");
-            // suggest: pass / review / risky；仅 pass 视为通过，其余保守按驳回处理
-            String suggest = xpath(doc, "/xml/result/suggest");
-            // 审核标识不写入日志，仅记录结论
-            log.info("收到mediaCheck审核结果 suggest={}", suggest);
-            imageGenTaskService.handleMediaCheckResult(traceId, "pass".equalsIgnoreCase(suggest));
+            MediaCheckResult result = MediaCheckResult.fromCallback(
+                    xpath(doc, "/xml/errcode"), xpath(doc, "/xml/result/suggest"));
+            log.info("收到mediaCheck审核结果 result={}", result);
+            imageGenTaskService.handleMediaCheckResult(traceId, result);
         } catch (Exception e) {
             // 回调处理失败不重推（任务侧有 24h 超时兜底），记录日志即可
-            log.error("消息推送处理失败", e);
+            log.error("消息推送处理失败 type={}", e.getClass().getSimpleName());
         }
         return "success";
     }

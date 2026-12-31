@@ -25,6 +25,9 @@ public class ImageGenTaskVO {
     @Schema(description = "失败原因（FAILED 时有值）")
     private String failReason;
 
+    @Schema(description = "评测用失败分类，历史任务可为空")
+    private String failureCode;
+
     @Schema(description = "抽中的预置文案（SUCCEEDED 时有值）")
     private String caption;
 }
